@@ -13,6 +13,7 @@ import { Sidebar } from "./chat/Sidebar";
 import { restoreOpen, sidebar } from "./chat/store";
 import { useSidebar } from "./chat/useSidebar";
 import { ASK_HOST_ID, ensureEntry } from "./entry";
+import { installMcpPrompt } from "./mcpPrompt";
 import { onRouteChange } from "./mintlify";
 import { PortalContainerContext } from "./portal";
 import { installSearchIntercept } from "./search/intercept";
@@ -95,6 +96,7 @@ function boot() {
   installSidebarTitles();
   installSidebarFold();
   installTabMarks();
+  installMcpPrompt();
   restoreOpen();
   resumeHeading();
 

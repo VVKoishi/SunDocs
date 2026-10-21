@@ -129,6 +129,8 @@ AI 助手（页面侧栏、独立问答页）和 MCP 端点用的是同一个只
 
 浏览器只在 HTTPS 或 localhost 下提供剪贴板接口。通过 `http://<局域网IP>` 访问时，SunDocs 注入的脚本会补上一个基于 `document.execCommand("copy")` 的兜底实现，"复制本页"和"复制 MCP"照常可用。
 
+页面菜单里还有一项 **Copy MCP install prompt**。它复制一段英文说明，用户把它发给自己的 Cursor、Claude Code 或 Codex，对方会把当前站点的 `/mcp`（只读的 `search`、`list_files`、`read`）写进对应用户级配置。装好后要新开一个会话才能用。
+
 ## 飞书
 
 1. 在飞书开发者后台创建企业自建应用，开通 `wiki:wiki`、`docx:document` 权限并发布版本。
