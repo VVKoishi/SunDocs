@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SunDocs 问答</title>
+<style>
+  :root { color-scheme: light dark; --line: #d4d4d8; --muted: #71717a; --accent: #0d9373; }
+  body { margin: 0; font: 15px/1.6 system-ui, "Microsoft YaHei", sans-serif; }
+  main { max-width: 820px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; min-height: 100vh; box-sizing: border-box; }
+  header { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+  header h1 { font-size: 18px; margin: 0; flex: 1; }
+  #page { color: var(--muted); font-size: 13px; }
+  #log { flex: 1; padding: 12px 0; }
+  .msg { margin: 12px 0; white-space: pre-wrap; word-break: break-word; }
+  .user { font-weight: 600; }
+  a.cite { color: var(--accent); text-decoration: none; font-size: 12px; vertical-align: super; }
+  .sources { font-size: 13px; color: var(--muted); margin-top: 4px; white-space: normal; }
+  .sources a { color: inherit; margin-right: 12px; }
+  .error { color: #dc2626; }
+  .warning { color: #b45309; font-size: 13px; }
+  form { display: flex; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+  textarea { flex: 1; resize: vertical; min-height: 48px; font: inherit; padding: 8px; }
+  button { font: inherit; padding: 0 16px; cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>SunDocs 问答</h1><span id="page"></span><button id="clear" type="button">清空对话</button></header>
+  <div id="log"></div>
+  <form id="form"><textarea id="q" placeholder="基于本站文档提问，Ctrl+Enter 发送"></textarea><button>发送</button></form>
+</main>
+<script>
+const STORE = "sundocs-chat";
+const page = new URLSearchParams(location.search).get("page") || "";
+const log = document.getElementById("log");
+let history = JSON.parse(localStorage.getItem(STORE) || "[]");
+if (page) document.getElementById("page").textContent = "当前页面：" + page;
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+}
+function renderAnswer(text, sources) {
+  const byN = Object.fromEntries((sources || []).map(s => [String(s.n), s]));
+  return escapeHtml(text).replace(/\[(\d+)\]/g, (m, n) => byN[n]
+    ? `<a class="cite" href="${escapeHtml(byN[n].url)}" target="_blank" title="${escapeHtml(byN[n].title)}">[${n}]</a>`
+    : m);
+}
+function renderSources(sources) {
+  if (!sources || !sources.length) return "";
+  return "来源：" + sources.map(s =>
+    `<a href="${escapeHtml(s.url)}" target="_blank">[${s.n}] ${escapeHtml(s.title)}${s.heading ? " › " + escapeHtml(s.heading) : ""}</a>`
+  ).join("");
+}
+function addMessage(role, html) {
+  const div = document.createElement("div");
+  div.className = "msg " + role;
+  div.innerHTML = html;
+  log.appendChild(div);
+  div.scrollIntoView({block: "end"});
+  return div;
+}
+function renderHistory() {
+  log.innerHTML = "";
+  for (const m of history) {
+    if (m.role === "user") addMessage("user", escapeHtml(m.content));
+    else addMessage("assistant", renderAnswer(m.content, m.sources) + `<div class="sources">${renderSources(m.sources)}</div>`);
+  }
+}
+function save() { localStorage.setItem(STORE, JSON.stringify(history)); }
+
+async function ask(question) {
+  addMessage("user", escapeHtml(question));
+  const box = addMessage("assistant", "…");
+  let text = "", sources = [], warning = null, failed = null, finished = false;
+  const paint = () => {
+    box.innerHTML = renderAnswer(text || (failed ? "" : "…"), sources)
+      + (warning ? `<div class="warning">${escapeHtml(warning)}</div>` : "")
+      + (failed ? `<div class="error">${escapeHtml(failed)}</div>` : "")
+      + `<div class="sources">${renderSources(sources)}</div>`;
+  };
+  const prior = history.map(m => ({role: m.role, content: m.content}));
+  try {
+    const resp = await fetch("/sun/chat/api", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({question, history: prior, page}),
+    });
+    if (!resp.ok) {
+      let msg = "请求失败：HTTP " + resp.status;
+      try { msg = (await resp.json()).error || msg; } catch (e) {}
+      failed = msg;
+      paint();
+      return;
+    }
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (true) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, {stream: true});
+      let cut;
+      while ((cut = buffer.indexOf("\n\n")) >= 0) {
+        const block = buffer.slice(0, cut);
+        buffer = buffer.slice(cut + 2);
+        const event = (block.match(/^event: (.*)$/m) || [])[1];
+        const dataLine = (block.match(/^data: (.*)$/m) || [])[1];
+        const data = dataLine ? JSON.parse(dataLine) : {};
+        if (event === "sources") { sources = data.sources || []; warning = data.warning; }
+        else if (event === "delta") text += data.text;
+        else if (event === "error") failed = data.message;
+        else if (event === "done") finished = true;
+        paint();
+      }
+    }
+  } catch (e) {
+    failed = "连接 sundocs 失败：" + e;
+    paint();
+    return;
+  }
+  if (!failed && !finished) {
+    failed = "回答中断，未保存到历史";
+    paint();
+  }
+  if (finished && !failed) {
+    history.push({role: "user", content: question}, {role: "assistant", content: text, sources});
+    save();
+  }
+}
+
+document.getElementById("form").addEventListener("submit", e => {
+  e.preventDefault();
+  const q = document.getElementById("q");
+  const question = q.value.trim();
+  if (!question) return;
+  q.value = "";
+  ask(question);
+});
+document.getElementById("q").addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.ctrlKey) document.getElementById("form").requestSubmit();
+});
+document.getElementById("clear").addEventListener("click", () => { history = []; save(); renderHistory(); });
+renderHistory();
+</script>
+</body>
+</html>

@@ -1,0 +1,95 @@
+/* SunDocs 注入的全局样式（Mintlify 会自动加载内容目录里的 .css） */
+
+/* 左侧导航：名称单行显示，过长用省略号；完整名称由悬浮提示（title）显示 */
+#sidebar-content .sidebar-group-header,
+#sidebar-content .sidebar-title {
+  min-width: 0;
+}
+
+#sidebar-content .sidebar-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#sidebar-content a > div > div {
+  flex-wrap: nowrap;
+}
+
+#sidebar-content a span.break-words,
+#sidebar-content button span.break-words {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  word-break: normal;
+  overflow-wrap: normal;
+  hyphens: none;
+}
+
+/* AI 回答里点来源跳转后，高亮对应的块几秒钟再淡出 */
+@keyframes sun-hl-fade {
+  0%,
+  55% {
+    background-color: color-mix(in srgb, rgb(var(--primary, 22 163 74)) 16%, transparent);
+    box-shadow: 0 0 0 6px color-mix(in srgb, rgb(var(--primary, 22 163 74)) 16%, transparent);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+
+[data-sun-hl] {
+  border-radius: 4px;
+  animation: sun-hl-fade 3s ease-out forwards;
+}
+
+/* 左侧导航：第一层分组也能折叠（折叠逻辑在 SunDocs 的脚本里），标题右侧显示小箭头 */
+#sidebar-content .sidebar-group-header[data-sun-fold] {
+  cursor: pointer;
+  user-select: none;
+  padding-right: 0.75rem;
+}
+
+#sidebar-content .sidebar-group-header[data-sun-fold]::after {
+  content: "";
+  margin-left: auto;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  opacity: 0.55;
+  transition: transform 0.15s;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+#sidebar-content .sidebar-group-header[data-sun-fold="closed"]::after {
+  transform: rotate(-90deg);
+}
+
+#sidebar-content .sidebar-group-header[data-sun-fold="closed"] {
+  margin-bottom: 0.25rem;
+}
+
+#sidebar-content ul.sidebar-group[data-sun-folded] {
+  display: none;
+}
+
+/* 顶部标签页：下面有多个目录时（鼠标悬浮会弹出目录预览）显示小箭头，展开时翻转 */
+.nav-tabs-item[data-sun-menu]::after {
+  content: "";
+  flex: none;
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  opacity: 0.7;
+  transition: transform 0.15s;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.nav-tabs-item[data-sun-menu][data-sun-open]::after {
+  transform: rotate(180deg);
+}

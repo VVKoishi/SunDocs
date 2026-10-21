@@ -1,0 +1,153 @@
+# SunDocs
+
+本机 git 文档仓库 → 局域网 Mintlify 文档站 + 网页问答 + 只读 MCP + 可选飞书同步。
+
+## 安装（只需一次）
+
+1. 安装 Git 和 Python 3.11：`winget install --id Python.Python.3.11 -e --scope user`
+2. 下载 Caddy：
+   `Invoke-WebRequest "https://caddyserver.com/api/download?os=windows&arch=amd64" -OutFile bin\caddy.exe`
+3. 放置 Node 22 便携版（Mintlify CLI 不兼容 Node 26，不要用系统 Node）：
+   从 `https://nodejs.org/dist/` 下载 `node-v22.x.x-win-x64.zip`，解压后把目录重命名为 `bin\node22`。
+4. 用这份 Node 安装 Mintlify CLI：
+   ```powershell
+   $env:PATH = "$PWD\bin\node22;$env:PATH"
+   npm i -g mint --prefix bin\mint --allow-scripts=keytar,sharp,esbuild,@scarf/scarf
+   ```
+5. 安装 sundocs：`py -3.11 -m venv .venv; .\.venv\Scripts\python -m pip install -e .`
+6. 复制 `sundocs.env.example` 为 `sundocs.env` 并填写。
+7. 放行局域网端口（以管理员身份运行）：
+   `New-NetFirewallRule -DisplayName "SunDocs" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow`
+   mint 的 3333 端口不要放行。
+   首次运行时 Windows 可能弹出"允许 node.exe / caddy.exe 访问网络"的对话框，选"取消"即可（只需要上面这条 8000 端口规则）。如果已经点了允许，到"高级安全 Windows Defender 防火墙 → 入站规则"中删除针对 node.exe / caddy.exe 的程序规则。
+
+首次运行 `mint dev` 会把渲染包下载到 `%USERPROFILE%\.mintlify`，之后离线也能使用。
+
+## 文档仓库要求
+
+`docs.json` 放在仓库根目录，上下文菜单只开以下几项，不要启用 `assistant`、`chatgpt`、`claude` 等指向公网 AI 的选项：
+
+```json
+"contextual": {
+  "options": ["copy", "view", "mcp"]
+}
+```
+
+AI 提问的入口由 SunDocs 的页面组件提供（见下文），不需要在菜单里另加一项。
+
+仓库根目录的 `sun-loader.js` 是保留文件名：SunDocs 每次发布都会写入这个文件，文档仓库里同名的文件会被覆盖。
+
+## 目录大导航
+
+不想手写 `navigation` 时，在文档仓库的 `docs.json` 里列出要做成大导航（页面顶部标签页）的文件夹：
+
+```json
+"sundocs": {
+  "tabs": [
+    { "path": ".", "name": "Handbook" },
+    "reference"
+  ]
+}
+```
+
+每一项可以写成文件夹路径字符串，或 `{ "path": 路径, "name": 显示别名 }`。`path` 为 `"."` 表示文档仓库根目录，标签页默认取仓库文件夹的名称（例如 `docs`），之后在根目录下新增任何文件夹都会自动进入导航；`name` 只改显示名，不改变收录的内容。
+
+SunDocs 每次发布都会按目录结构生成 `navigation` 并**覆盖**手写的那份，发布出去的 `docs.json` 里不含 `sundocs` 字段；不写这个字段就原样发布。
+
+- 顺序就是 `tabs` 里的顺序；左侧导航是同一棵树：标签页文件夹里的每个子文件夹是一个分组，**第一层和更深层的分组都能折叠**，默认只展开包含当前页面的分组（第一层分组的折叠由 SunDocs 的脚本实现，Mintlify 自身不支持）。
+- 直接放在标签页文件夹里的页面（例如仓库根目录的 `index.mdx`）直接列在左侧最上面，不会再套一个和标签页同名的分组。
+- 文件夹里没有页面、只有子文件夹时会折叠：直接显示 `notes/plans`、`notes/specs` 这样的路径，每一层都适用。
+- 标签页下有两个及以上子文件夹时，鼠标移到该标签页上会弹出目录预览（带页面数量），点其中一项跳到该目录的第一篇文档，左侧导航不变；预览数据来自 `GET /sun/nav`。
+- 左侧按目录名、文件名顺序排列，`index` 页面始终排第一；不识别数字前缀，想控制顺序可自行在名称里加前缀，前缀会原样显示在名称里。
+- 页面在导航里显示 frontmatter 的 `title`；没有 `title` 的页面直接用文件名（去掉 `.md` / `.mdx`），不会像 Mintlify 默认那样把连字符改成空格。名称过长时左侧导航单行显示并以省略号截断，鼠标悬浮显示完整名称。
+- 只收 `.md` / `.mdx`，跳过 `snippets/`、`node_modules/` 和 `.mintignore` 里的条目；不在任何标签页下的页面不进导航，但仍可通过网址访问。
+- 提交里新增、删除或重命名了页面时，SunDocs 会在发布后自动重启 mint（约几秒，期间页面短暂不可用）：mint 在 Windows 上对这类变化的热更新会写出带反斜杠的路径，导致左侧导航丢失选中态、分组反复展开折叠；只改正文不会重启。
+- 文件夹不存在、没有页面或配置写错时，会在 `data/logs/sundocs.log` 里留警告，并保留原来的 `navigation`，发布不受影响。
+
+## 站点品牌
+
+站点名称固定为 **SunDocs**（页面左上角和浏览器标签页标题），标签页图标使用 Mintlify 的 logo。文档仓库 `docs.json` 里的 `name`、`logo`、`favicon` 在发布时会被忽略，因为站点属于 SunDocs，而不是被接入的某个文档仓库。`sun-style.css`、`sun-favicon.svg` 和 `sun-loader.js` 一样是保留文件名，每次发布都会写入发布目录。
+
+## 运行
+
+```powershell
+.\.venv\Scripts\sundocs check   # 检查环境与配置
+.\.venv\Scripts\sundocs start   # 前台运行，Ctrl+C 停止
+.\.venv\Scripts\sundocs stop    # 从另一个终端停止
+```
+
+健康状态：`http://127.0.0.1:8765/sun/health`
+
+### 后台运行与自动恢复
+
+```powershell
+.\.venv\Scripts\sundocs start --background   # 后台模式：忽略 Ctrl+C / Ctrl+Break，输出写到 data\logs\console.out / console.err
+.\.venv\Scripts\sundocs ensure                # 没在运行（或卡死）就拉起来，并记录上一次是怎么结束的（手动排查用）
+.\.venv\Scripts\sundocs install-task          # 创建计划任务 SunDocsWatchdog：由任务计划程序直接运行 SunDocs（后台模式），每 5 分钟和登录时检查，没在运行就启动，已在运行时忽略
+.\.venv\Scripts\sundocs uninstall-task        # 删除计划任务
+```
+
+`data\logs\lifecycle.log` 是退出原因的时间线，每次启动、退出、收到的控制台事件都会记一行：
+
+- `收到控制台事件 CTRL_C_EVENT：已忽略（后台运行）`：有人往它所在的控制台发了 Ctrl+C，后台模式下不再因此退出。
+- `退出（PID …）：…`：自己退出时写下的原因（正常停止、异常、收到关闭事件）。
+- `检查发现 sundocs 没有在运行。上一次运行最后一次心跳在 …，之后没有任何退出记录`：进程是被外部强制结束的（任务管理器、taskkill，或所属的父进程/作业被关闭时连带结束），它自己来不及写日志；心跳每 30 秒更新一次（`heartbeat.json`），据此可以估出结束的时间点。
+
+后台进程不会出现任何窗口：计划任务 / `ensure` 用 `pythonw` 启动，Caddy、mint 也以无窗口方式拉起。
+
+计划任务只是兜底：真正要解决的是不被误杀。前台运行（自己在终端里 `sundocs start`）保持原样，按 Ctrl+C 即可停止。
+
+## 提交后立即同步（可选）
+
+默认每 10 秒检查一次发布分支。想在提交后立刻触发，在文档仓库里创建 `.git/hooks/post-commit` 和 `.git/hooks/post-merge`，内容都是：
+
+```sh
+#!/bin/sh
+curl -s -X POST http://127.0.0.1:8765/sun/sync >/dev/null 2>&1 || true
+```
+
+## 页面组件
+
+SunDocs 在每个文档页面上注入以下组件（不访问任何外网地址）：
+
+- **AI 侧栏**：点顶栏搜索框旁的 "Ask Assistant" 按钮或按 Ctrl+I（⌘I）打开（按钮上显示成 "Ctrl I"，与搜索框的 "Ctrl K" 一致），找不到搜索框时改为右下角悬浮按钮。提问时自动带上当前页面（输入框上方的 "Current page" 标签，点 × 可去掉）；在正文中选中文字会出现 "Ask AI" 浮钮，点击后把选中内容作为引用放进输入框。回答中的 `[编号]` 显示成文字右上角的小角标（悬浮显示来源标题，点击直接跳到来源所在的小节），对应下方 "Sources" 列表里的同号条目，点来源会在站内跳转到对应页面并滚动到来源所在的小节（地址栏带上锚点），不刷新页面、AI 侧栏保持打开。回答末尾有一行小字，显示本次使用的模型、消耗的 token（输入 / 输出）和耗时（含检索和工具调用，数据来自模型接口返回的 usage，随对话一起保存）。侧栏宽度可拖动调整；点标题栏的时钟图标或 + 都会回到新对话页：上面按时间列出**历史对话**（保存在浏览器本地，最多 50 条，可切换、删除、清空），下面是输入框。点来源跳转后，对应的块会高亮几秒。输入框左下角的 **+** 可以搜索并引用更多文档（不限于当前页，最多 5 篇，只对下一条消息有效）：被引用的文档排在检索资料最前面，每篇最多取 12 个片段，候选列表来自 `GET /sun/docs?q=…`；回答下方的 Sources 超过 6 条时默认折叠。新对话页输入框上方有 **Suggestions**：切换文档后清掉旧的，由大模型按当前文档内容生成 3 个问题（`GET /sun/suggest?path=…`，按文档版本缓存），生成成功后才显示，点一条自动发送；有历史对话时不显示顶部的 AI 免责声明。
+- **搜索**：点顶栏搜索框或按 Ctrl+K（⌘K）打开，结果来自 SunDocs 的本地索引，选 "Ask AI: …" 会把搜索词转到 AI 侧栏提问。
+- **复制兜底**：见下节。
+
+独立问答页 `http://<本机IP>:8000/sun/chat` 仍然可用。
+
+### AI 助手的权限边界
+
+AI 助手（页面侧栏、独立问答页）和 MCP 端点用的是同一个只读视图（`sundocs/knowledge.py`），只有三种能力：**检索、列出、读取**。
+
+- **列出 / 读取**：可以列出并读取已发布知识库目录（文档仓库发布分支里的全部已跟踪文件）里的任意文本文件，长文件分页读取；图片等二进制文件只能列出，读不了内容。大模型通过 `list_files` / `read_file` 两个工具调用，读过的文档会自动加进回答下方的 Sources 并可用 `[编号]` 引用。
+- **读不到目录以外的东西**：访问只是"在该提交的文件清单里按路径查找，再按 blob 读取"，不经过磁盘路径；绝对路径、盘符、UNC、`..`、`.git`、符号链接指向的外部文件都读不到，统一返回同一个错误，不透露目录外的任何信息。
+- **不能修改**：没有写入、删除、新建、执行命令之类的工具；模型即使请求了其他工具名，也只会得到“不支持”的错误。MCP 端点同样只暴露 `search`、`list_files`、`read`。
+
+
+## 复制控件
+
+浏览器只在 HTTPS 或 localhost 下提供剪贴板接口。通过 `http://<局域网IP>` 访问时，SunDocs 注入的脚本会补上一个基于 `document.execCommand("copy")` 的兜底实现，"复制本页"和"复制 MCP"照常可用。
+
+## 飞书
+
+1. 在飞书开发者后台创建企业自建应用，开通 `wiki:wiki`、`docx:document` 权限并发布版本。
+2. 在目标知识空间的"设置 → 成员"中，把包含该应用机器人的群添加为成员，并给可编辑权限。
+3. 打开目标根节点页面，从 URL `.../wiki/<token>` 中复制 token，填到 `FEISHU_ROOT_NODE_TOKEN`。
+4. 设置 `FEISHU_ENABLED=true`，运行 `sundocs check`，看到"飞书自检通过"后重启 `sundocs start`。
+
+被删除的页面会被移动到根节点下的"SunDocs 已删除"节点中，需要时可以手工清理。
+
+## 修改前端
+
+页面组件的源码在 `web\`（React + assistant-ui + DocSearch），构建产物 `sundocs\static\widget\` 已随仓库提交，只运行 SunDocs 时不需要 Node。修改源码后：
+
+```powershell
+$env:PATH = "$PWD\bin\node22;$env:PATH"
+cd web
+npm install      # 首次
+npm test         # Vitest 单元测试
+npm run build    # 输出到 ..\sundocs\static\widget\
+```
+
+产物通过 `/sun/static/` 提供，响应头为 `Cache-Control: no-cache`，构建后刷新页面即可生效，不必重启 SunDocs。

@@ -1,0 +1,301 @@
+import json
+
+from fakes import FakeChat
+from helpers import make_settings
+from starlette.testclient import TestClient
+
+from sundocs.docset import DocSet
+from sundocs.gitrepo import GitRepo
+from sundocs.index import Index
+from sundocs.llm import LLMError
+from sundocs.mcp_server import build_mcp
+from sundocs.scheduler import Scheduler
+from sundocs.state import State, StateStore
+from sundocs.web import create_app
+
+LLM = {"LLM_API_BASE": "http://llm", "LLM_API_KEY": "k", "LLM_MODEL": "chat"}
+
+
+class StubSupervisor:
+    def status(self):
+        return {"mint": {"running": True}}
+
+
+def make_client(tmp_path, docs_repo, chat=None, client=("testclient", 50000), **env):
+    docs_repo.write("index.mdx", "---\ntitle: 首页\n---\n# Home\n\n欢迎")
+    docs_repo.write("guides/start.md", "# Start\n\n安装步骤")
+    rev = docs_repo.commit()
+    settings = make_settings(tmp_path, docs_repo.path, **env)
+    repo = GitRepo(docs_repo.path)
+    store = StateStore(settings.state_file)
+    store.save(State(published_revision=rev))
+    index = Index(settings.index_file)
+    index.sync(DocSet.from_repo(repo, rev), repo.read_blob)
+    scheduler = Scheduler(engine=None, poll_interval=1)
+    app = create_app(settings, repo, store, index, scheduler, build_mcp(repo, store, index), chat, StubSupervisor())
+    return TestClient(app, client=client), scheduler, rev
+
+
+def events(text):
+    out = []
+    for block in text.strip().split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in block.split("\n"))
+        out.append((fields["event"], json.loads(fields["data"])))
+    return out
+
+
+def test_source_and_raw(tmp_path, docs_repo):
+    client, _, _ = make_client(tmp_path, docs_repo)
+    with client:
+        resp = client.get("/sun/source", params={"path": "/guides/start"})
+        assert resp.status_code == 200 and resp.text == "# Start\n\n安装步骤"
+        assert resp.headers["content-type"].startswith("text/markdown")
+        assert client.get("/sun/raw/guides/start.md").text == "# Start\n\n安装步骤"
+        assert client.get("/sun/raw/index.md").text.startswith("---\ntitle: 首页")
+        assert client.get("/sun/source", params={"path": "/../x"}).status_code == 404
+        assert client.get("/sun/raw/guides/missing.md").status_code == 404
+
+
+def test_static_serves_loader_with_no_cache(tmp_path, docs_repo):
+    client, _, _ = make_client(tmp_path, docs_repo)
+    r = client.get("/sun/static/sun-loader.js")
+    assert r.status_code == 200
+    assert "javascript" in r.headers["content-type"]
+    assert r.headers["cache-control"] == "no-cache"
+
+
+def test_static_rejects_traversal(tmp_path, docs_repo):
+    client, _, _ = make_client(tmp_path, docs_repo)
+    assert client.get("/sun/static/../web.py").status_code == 404
+    assert client.get("/sun/static/%2e%2e/web.py").status_code == 404
+
+
+def test_health(tmp_path, docs_repo):
+    client, _, rev = make_client(tmp_path, docs_repo)
+    with client:
+        body = client.get("/sun/health").json()
+    assert body["published_revision"] == rev
+    assert body["branch_head"] == rev
+    assert body["processes"] == {"mint": {"running": True}}
+    assert body["index"]["documents"] == 2 and body["index_mode"] == "keyword"
+    assert body["chat_configured"] is False
+    assert body["feishu"]["enabled"] is False
+
+
+def test_sync_only_from_local(tmp_path, docs_repo):
+    client, scheduler, _ = make_client(tmp_path, docs_repo, client=("127.0.0.1", 50000))
+    with client:
+        assert client.post("/sun/sync", headers={"X-Forwarded-For": "192.168.1.20"}).status_code == 403
+        assert client.post("/sun/sync").status_code == 202
+    assert scheduler._forced is True
+
+
+def test_mcp_accepts_lan_host_header(tmp_path, docs_repo):
+    client, _, _ = make_client(tmp_path, docs_repo)
+    with client:
+        resp = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}},
+            },
+            headers={"Accept": "application/json, text/event-stream", "Host": "192.168.1.10:8000"},
+        )
+    assert resp.status_code == 200
+    assert resp.json()["result"]["serverInfo"]["name"] == "sundocs"
+
+
+def test_chat_page(tmp_path, docs_repo):
+    client, _, _ = make_client(tmp_path, docs_repo)
+    with client:
+        resp = client.get("/sun/chat", params={"page": "/guides/start"})
+    assert resp.status_code == 200 and resp.headers["content-type"].startswith("text/html")
+    assert "/sun/chat/api" in resp.text and "sundocs-chat" in resp.text
+
+
+def test_chat_unconfigured_returns_503(tmp_path, docs_repo):
+    client, _, _ = make_client(tmp_path, docs_repo)
+    with client:
+        resp = client.post("/sun/chat/api", json={"question": "怎么安装"})
+    assert resp.status_code == 503
+    assert "LLM_API_KEY" in resp.json()["error"]
+
+
+def test_chat_streams_sources_then_deltas(tmp_path, docs_repo):
+    chat = FakeChat(["好的", "[1]"])
+    client, _, _ = make_client(tmp_path, docs_repo, chat=chat, **LLM)
+    with client:
+        assert client.post("/sun/chat/api", json={"question": " "}).status_code == 400
+        resp = client.post("/sun/chat/api", json={"question": "怎么安装", "page": "/guides/start", "history": []})
+    assert resp.status_code == 200 and resp.headers["content-type"].startswith("text/event-stream")
+    got = events(resp.text)
+    assert [name for name, _ in got] == ["sources", "delta", "delta", "usage", "done"]
+    usage = [data for name, data in got if name == "usage"][0]
+    assert usage["model"] == "chat" and isinstance(usage["seconds"], float)
+    first = got[0][1]["sources"][0]
+    assert first == {"n": 1, "title": "start", "heading": "Start", "path": "guides/start.md", "url": "/guides/start"}
+    assert [data["text"] for name, data in got if name == "delta"] == ["好的", "[1]"]
+    call = chat.event_calls[0]
+    assert call["model"] == "chat" and call["messages"][0]["role"] == "system"
+    assert [t["function"]["name"] for t in call["tools"]] == ["list_files", "read_file"]  # 只读的列出、读取两个工具
+
+
+def test_chat_quote_reaches_prompt_but_not_retrieval(tmp_path, docs_repo, monkeypatch):
+    queries = []
+    original = Index.search
+
+    def recording(self, query, limit=8):
+        queries.append(query)
+        return original(self, query, limit)
+
+    monkeypatch.setattr(Index, "search", recording)
+    chat = FakeChat(["好"])
+    client, _, _ = make_client(tmp_path, docs_repo, chat=chat, **LLM)
+    with client:
+        resp = client.post("/sun/chat/api", json={"question": "安装", "quote": "欢迎"})
+        client.post("/sun/chat/api", json={"question": "安装", "quote": 123})
+    assert resp.status_code == 200
+    assert queries == ["安装", "安装"]
+    assert "用户引用了页面中的这段内容：\n欢迎" in chat.event_calls[0]["messages"][-1]["content"]
+    assert "用户引用了" not in chat.event_calls[1]["messages"][-1]["content"]
+
+
+def test_search_returns_site_urls(tmp_path, docs_repo):
+    client, _, _ = make_client(tmp_path, docs_repo)
+    body = client.get("/sun/search", params={"q": "安装"}).json()
+    assert body["hits"][0]["url"] == "/guides/start"
+    assert body["hits"][0]["title"] == "start"
+    assert set(body["hits"][0]) == {"path", "url", "title", "heading", "snippet"}
+    assert client.get("/sun/search", params={"q": "安装", "limit": "abc"}).status_code == 200
+
+
+def test_search_empty_query(tmp_path, docs_repo):
+    client, _, _ = make_client(tmp_path, docs_repo)
+    assert client.get("/sun/search", params={"q": "  "}).json()["hits"] == []
+    assert client.get("/sun/search").json()["hits"] == []
+
+
+def test_search_index_failure_returns_503(tmp_path, docs_repo, monkeypatch):
+    def broken(self, query, limit=8):
+        raise RuntimeError("数据库被锁")
+
+    monkeypatch.setattr(Index, "search", broken)
+    client, _, _ = make_client(tmp_path, docs_repo)
+    resp = client.get("/sun/search", params={"q": "安装"})
+    assert resp.status_code == 503
+    assert resp.json()["error"].startswith("搜索暂不可用：")
+
+
+def test_chat_error_event(tmp_path, docs_repo):
+    chat = FakeChat(pieces=(), error=LLMError("对话接口返回 401：invalid key"))
+    client, _, _ = make_client(tmp_path, docs_repo, chat=chat, **LLM)
+    with client:
+        resp = client.post("/sun/chat/api", json={"question": "怎么安装"})
+    got = events(resp.text)
+    assert [name for name, _ in got] == ["sources", "error"]
+    assert "401" in got[1][1]["message"]
+
+
+def test_chat_unexpected_exception_emits_error_event(tmp_path, docs_repo):
+    chat = FakeChat(pieces=("半句",), error=AttributeError("'NoneType' object has no attribute 'x'"))
+    client, _, _ = make_client(tmp_path, docs_repo, chat=chat, **LLM)
+    with client:
+        resp = client.post("/sun/chat/api", json={"question": "怎么安装"})
+    got = events(resp.text)
+    assert [name for name, _ in got] == ["sources", "delta", "error"]
+    assert got[2][1]["message"].startswith("问答出错：AttributeError: ")
+
+
+def test_nav_endpoint_serves_tab_menu_from_published_docs_json(tmp_path, docs_repo):
+    client, _, _ = make_client(tmp_path, docs_repo)
+    settings = make_settings(tmp_path, docs_repo.path)
+    settings.publish_dir.mkdir(parents=True, exist_ok=True)
+    navigation = {
+        "tabs": [
+            {"tab": "docs", "pages": ["index", {"group": "a", "pages": ["a/x"]}, {"group": "b", "pages": ["b/y", "b/z"]}]}
+        ]
+    }
+    (settings.publish_dir / "docs.json").write_text(json.dumps({"navigation": navigation}), encoding="utf-8")
+    with client:
+        resp = client.get("/sun/nav")
+    assert resp.status_code == 200
+    assert resp.headers["cache-control"] == "no-cache"
+    assert [i["name"] for i in resp.json()["tabs"][0]["items"]] == ["a", "b"]
+    assert resp.json()["tabs"][0]["items"][1]["href"] == "/b/y"
+
+
+def test_nav_endpoint_without_published_docs_json_is_empty(tmp_path, docs_repo):
+    client, _, _ = make_client(tmp_path, docs_repo)
+    with client:
+        assert client.get("/sun/nav").json() == {"tabs": []}
+
+
+def test_suggest_returns_questions_for_the_page_and_caches_them(tmp_path, docs_repo):
+    chat = FakeChat(pieces=('["怎么安装？", "有哪些步骤？", "出错怎么办？"]',))
+    client, _, _ = make_client(tmp_path, docs_repo, chat, **LLM)
+    with client:
+        first = client.get("/sun/suggest", params={"path": "/guides/start"})
+        second = client.get("/sun/suggest", params={"path": "/guides/start"})
+    assert first.status_code == 200 and first.json() == {"suggestions": ["怎么安装？", "有哪些步骤？", "出错怎么办？"]}
+    assert second.json() == first.json()
+    assert len(chat.calls) == 1  # 第二次走缓存
+    assert "安装步骤" in chat.calls[0][1][1]["content"]
+
+
+def test_suggest_for_unknown_page_or_unconfigured_chat_is_empty_not_an_error(tmp_path, docs_repo):
+    client, _, _ = make_client(tmp_path, docs_repo, FakeChat(pieces=('["Q？"]',)), **LLM)
+    with client:
+        assert client.get("/sun/suggest", params={"path": "/nope"}).json() == {"suggestions": []}
+        assert client.get("/sun/suggest").json() == {"suggestions": []}
+    (tmp_path / "bare").mkdir()
+    bare, _, _ = make_client(tmp_path / "bare", docs_repo)
+    with bare:
+        assert bare.get("/sun/suggest", params={"path": "/guides/start"}).json() == {"suggestions": []}
+
+
+def test_suggest_swallows_model_errors_and_does_not_cache_them(tmp_path, docs_repo):
+    chat = FakeChat(error=LLMError("模型挂了"))
+    client, _, _ = make_client(tmp_path, docs_repo, chat, **LLM)
+    with client:
+        body = client.get("/sun/suggest", params={"path": "/guides/start"}).json()
+        client.get("/sun/suggest", params={"path": "/guides/start"})
+    assert body["suggestions"] == [] and "模型挂了" in body["error"]
+    assert len(chat.calls) == 2
+
+
+def test_docs_endpoint_lists_and_filters_documents_with_site_urls(tmp_path, docs_repo):
+    client, _, _ = make_client(tmp_path, docs_repo)
+    with client:
+        everything = client.get("/sun/docs").json()["docs"]
+        filtered = client.get("/sun/docs", params={"q": "start"}).json()["docs"]
+        limited = client.get("/sun/docs", params={"limit": "1"}).json()["docs"]
+        bad_limit = client.get("/sun/docs", params={"limit": "x"}).status_code
+    assert [d["path"] for d in everything] == ["guides/start.md", "index.mdx"]
+    assert everything[0] == {"path": "guides/start.md", "title": "start", "url": "/guides/start"}
+    assert [d["url"] for d in filtered] == ["/guides/start"]
+    assert len(limited) == 1 and bad_limit == 200
+
+
+def test_chat_with_references_retrieves_those_documents_first_and_names_them(tmp_path, docs_repo):
+    chat = FakeChat(pieces=("好",))
+    client, _, _ = make_client(tmp_path, docs_repo, chat, **LLM)
+    with client:
+        resp = client.post(
+            "/sun/chat/api",
+            json={"question": "无关的问题", "refs": ["/guides/start", "/nope", 5, "/guides/start"]},
+        )
+    got = events(resp.text)
+    sources = [d for n, d in got if n == "sources"][0]["sources"]
+    assert sources[0]["path"] == "guides/start.md"
+    last = chat.event_calls[0]["messages"][-1]["content"]
+    assert "用户特意引用了这些文档：《start》" in last
+
+
+def test_chat_ignores_malformed_references(tmp_path, docs_repo):
+    client, _, _ = make_client(tmp_path, docs_repo, FakeChat(pieces=("好",)), **LLM)
+    with client:
+        for refs in ("x", {"a": 1}, [None, 3, {}], None):
+            resp = client.post("/sun/chat/api", json={"question": "q", "refs": refs})
+            assert resp.status_code == 200

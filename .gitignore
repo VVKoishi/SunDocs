@@ -1,0 +1,8 @@
+.venv/
+data/
+bin/
+sundocs.env
+__pycache__/
+*.egg-info/
+.pytest_cache/
+web/node_modules/
