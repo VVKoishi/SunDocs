@@ -162,7 +162,7 @@ def test_uninstall_task(tmp_path, docs_repo):
 
 
 def test_start_clears_orphaned_children_of_a_previous_run_before_launching_its_own(tmp_path, docs_repo, monkeypatch):
-    """上一次运行被强制结束时，它拉起的 Caddy / mint 会变成孤儿并占着端口，新实例的 Caddy 绑不上 8000。"""
+    """上一次运行被强制结束时，它拉起的 Caddy / mint 会变成孤儿并占着端口，新实例的 Caddy 绑不上 80。"""
     docs_repo.write("index.mdx", "# Home")
     docs_repo.commit()
     order = []

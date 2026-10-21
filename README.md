@@ -17,9 +17,9 @@
 5. 安装 sundocs：`py -3.11 -m venv .venv; .\.venv\Scripts\python -m pip install -e .`
 6. 复制 `sundocs.env.example` 为 `sundocs.env` 并填写。
 7. 放行局域网端口（以管理员身份运行）：
-   `New-NetFirewallRule -DisplayName "SunDocs" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow`
+   `New-NetFirewallRule -DisplayName "SunDocs" -Direction Inbound -Protocol TCP -LocalPort 80 -Action Allow`
    mint 的 3333 端口不要放行。
-   首次运行时 Windows 可能弹出"允许 node.exe / caddy.exe 访问网络"的对话框，选"取消"即可（只需要上面这条 8000 端口规则）。如果已经点了允许，到"高级安全 Windows Defender 防火墙 → 入站规则"中删除针对 node.exe / caddy.exe 的程序规则。
+   首次运行时 Windows 可能弹出"允许 node.exe / caddy.exe 访问网络"的对话框，选"取消"即可（只需要上面这条 80 端口规则）。如果已经点了允许，到"高级安全 Windows Defender 防火墙 → 入站规则"中删除针对 node.exe / caddy.exe 的程序规则。
 
 首次运行 `mint dev` 会把渲染包下载到 `%USERPROFILE%\.mintlify`，之后离线也能使用。
 
@@ -114,7 +114,7 @@ SunDocs 在每个文档页面上注入以下组件（不访问任何外网地址
 - **搜索**：点顶栏搜索框或按 Ctrl+K（⌘K）打开，结果来自 SunDocs 的本地索引，选 "Ask AI: …" 会把搜索词转到 AI 侧栏提问。
 - **复制兜底**：见下节。
 
-独立问答页 `http://<本机IP>:8000/sun/chat` 仍然可用。
+独立问答页 `http://<本机IP>/sun/chat` 仍然可用。
 
 ### AI 助手的权限边界
 
