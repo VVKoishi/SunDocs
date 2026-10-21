@@ -109,6 +109,24 @@ def test_stop_kills_live_record(tmp_path, docs_repo, monkeypatch):
     assert not pid_file.exists()
 
 
+def test_restart_stops_then_spawns_in_background(tmp_path, docs_repo, capsys, monkeypatch):
+    order = []
+    monkeypatch.setattr(cli, "stop", lambda settings: order.append("stop") or 0)
+    monkeypatch.setattr(cli, "_kill_orphans", lambda settings: order.append("orphans"))
+    monkeypatch.setattr(cli, "_spawn_background", lambda settings: order.append("spawn") or True)
+    assert cli.restart(make_settings(tmp_path, docs_repo.path)) == 0
+    assert order == ["stop", "orphans", "spawn"]
+    assert "已在后台重新启动 sundocs" in capsys.readouterr().out
+
+
+def test_restart_reports_spawn_failure(tmp_path, docs_repo, capsys, monkeypatch):
+    monkeypatch.setattr(cli, "stop", lambda settings: 0)
+    monkeypatch.setattr(cli, "_kill_orphans", lambda settings: None)
+    monkeypatch.setattr(cli, "_spawn_background", lambda settings: False)
+    assert cli.restart(make_settings(tmp_path, docs_repo.path)) == 1
+    assert "重新启动失败" in capsys.readouterr().out
+
+
 def test_start_refuses_when_already_running(tmp_path, docs_repo, capsys):
     settings = make_settings(tmp_path, docs_repo.path)
     record = {"pid": os.getpid(), "created": cli._process_created(os.getpid())}

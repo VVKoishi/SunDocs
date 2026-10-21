@@ -74,6 +74,7 @@ SunDocs 每次发布都会按目录结构生成 `navigation` 并**覆盖**手写
 .\.venv\Scripts\sundocs check   # 检查环境与配置
 .\.venv\Scripts\sundocs start   # 前台运行，Ctrl+C 停止
 .\.venv\Scripts\sundocs stop    # 从另一个终端停止
+.\.venv\Scripts\sundocs restart # 停掉当前实例并在后台重新启动，命令本身会返回
 ```
 
 健康状态：`http://127.0.0.1:8765/sun/health`

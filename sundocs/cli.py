@@ -216,6 +216,17 @@ def stop(settings: Settings) -> int:
     return 0
 
 
+def restart(settings: Settings) -> int:
+    """停掉正在运行的实例，再用后台方式拉起。命令会返回，不占用当前终端。"""
+    stop(settings)
+    _kill_orphans(settings)
+    if _spawn_background(settings):
+        print("已在后台重新启动 sundocs")
+        return 0
+    print("重新启动失败：无法创建 sundocs 进程")
+    return 1
+
+
 TASK_NAME = "SunDocsWatchdog"
 FROZEN_AFTER_SECONDS = 120
 CREATE_NO_WINDOW = 0x08000000
@@ -406,7 +417,7 @@ def main(argv: list[str] | None = None) -> int:
     start_parser.add_argument(
         "--background", action="store_true", help="后台运行：忽略 Ctrl+C / Ctrl+Break，输出写到 data\\logs\\console.*"
     )
-    for name in ("stop", "check", "ensure", "install-task", "uninstall-task"):
+    for name in ("stop", "restart", "check", "ensure", "install-task", "uninstall-task"):
         sub.add_parser(name)
     args = parser.parse_args(argv)
     try:
@@ -417,7 +428,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "start":
         return start(settings, background=args.background)
     commands = {
-        "stop": stop, "check": check, "ensure": ensure, "install-task": install_task, "uninstall-task": uninstall_task,
+        "stop": stop,
+        "restart": restart,
+        "check": check,
+        "ensure": ensure,
+        "install-task": install_task,
+        "uninstall-task": uninstall_task,
     }
     return commands[args.command](settings)
 
