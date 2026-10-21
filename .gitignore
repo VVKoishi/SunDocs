@@ -6,3 +6,5 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 web/node_modules/
+docs/findings.md
+docs/superpowers/plans/
