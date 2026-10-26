@@ -21,6 +21,9 @@ class State:
     synced_revision: str | None = None
     feishu_root: str | None = None
     feishu_trash_token: str | None = None
+    feishu_library_token: str | None = None
+    feishu_library_title: str | None = None
+    feishu_library_migrated: bool = False
     feishu: dict[str, FeishuNode] = field(default_factory=dict)
 
 
@@ -37,6 +40,9 @@ class StateStore:
             synced_revision=raw.get("synced_revision"),
             feishu_root=raw.get("feishu_root"),
             feishu_trash_token=raw.get("feishu_trash_token"),
+            feishu_library_token=raw.get("feishu_library_token"),
+            feishu_library_title=raw.get("feishu_library_title"),
+            feishu_library_migrated=bool(raw.get("feishu_library_migrated")),
             feishu={k: FeishuNode(**v) for k, v in raw.get("feishu", {}).items()},
         )
 

@@ -18,7 +18,7 @@ def prepare(tmp_path, docs_repo, embedder=None):
     store.save(State(published_revision=rev))
     index = Index(tmp_path / "i.sqlite", embedder, "emb" if embedder else "")
     index.sync(DocSet.from_repo(repo, rev), repo.read_blob)
-    return repo, store, index
+    return docs_repo.path, store, index
 
 
 def test_only_read_only_tools_are_exposed(tmp_path, docs_repo):

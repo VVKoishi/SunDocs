@@ -10,6 +10,9 @@ def test_site_url():
     assert site_url("index.mdx") == "/"
     assert site_url("guides/start.mdx") == "/guides/start"
     assert site_url("guides/index.md") == "/guides"
+    assert site_url("Team_Docs/index.mdx") == "/Team_Docs"
+    assert site_url("Team_Docs/guides/start.mdx") == "/Team_Docs/guides/start"
+    assert site_url("Team_Docs/guides/index.md") == "/Team_Docs/guides"
 
 
 def test_build_messages_numbers_sources_and_truncates_history():
@@ -77,18 +80,20 @@ def test_search_payload_clamps_limit_and_truncates_snippet():
         "title": "指南",
         "heading": "安装 > Windows",
         "snippet": hit["snippet"],
+        "score": None,
     }
     assert hit["snippet"].startswith("a b 字")
-    assert len(hit["snippet"]) == 161 and hit["snippet"].endswith("…")
+    assert len(hit["snippet"]) == 241 and hit["snippet"].endswith("…")
+    assert hit["score"] is None
     assert payload["mode"] == "keyword" and payload["warning"] is None
     search_payload(index, "x", 0)
     assert index.calls[-1] == ("x", 1)
 
 
-def test_search_payload_is_keyword_only_and_caps_query_length():
+def test_search_payload_uses_vectors_when_present_and_caps_query_length():
     index = RecordingIndex()
     search_payload(index, "安" * 500)
-    assert index.keyword_only is True
+    assert index.keyword_only is False
     assert index.calls[-1][0] == "安" * 200
 
 
@@ -138,7 +143,6 @@ from fakes import FakeChat as _FakeChat
 from sundocs.llm import LLMError as _LLMError
 
 from sundocs.chat import MAX_TOOL_ROUNDS, TOOLS, answer_stream as _answer_stream, execute_tool
-from sundocs.gitrepo import GitRepo as _GitRepo
 from sundocs.knowledge import KnowledgeBase as _KnowledgeBase
 
 
@@ -146,8 +150,7 @@ def _kb(docs_repo):
     docs_repo.write("index.mdx", "---\ntitle: 首页\n---\n欢迎")
     docs_repo.write("guides/start.md", "# Start\n\n安装步骤")
     docs_repo.write("config.json", "{}")
-    rev = docs_repo.commit()
-    return _KnowledgeBase(_GitRepo(docs_repo.path), rev)
+    return _KnowledgeBase(docs_repo.path)
 
 
 def _parse(stream):

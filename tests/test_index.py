@@ -87,6 +87,7 @@ def test_hybrid_search(tmp_path, docs_repo):
     index.sync(*commit_docs(docs_repo))
     result = index.search("运行安装步骤")
     assert result.mode == "hybrid" and result.hits[0].heading == "安装"
+    assert result.hits[0].score is not None and -1 <= result.hits[0].score <= 1
     assert index.stats()["embedded"] == 4
     assert index.mode == "hybrid"
 

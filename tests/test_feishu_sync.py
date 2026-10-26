@@ -7,11 +7,11 @@ from sundocs.gitrepo import GitRepo
 from sundocs.state import FeishuNode, State
 
 
-def run(fake, state, docs_repo, root="root"):
+def run(fake, state, docs_repo, root="root", library_title="Handbook"):
     rev = docs_repo.commit()
     repo = GitRepo(docs_repo.path)
     docs = DocSet.from_repo(repo, rev)
-    return sync_feishu(fake, state, docs, repo.read_blob, lambda: None, "space", root)
+    return sync_feishu(fake, state, docs, repo.read_blob, lambda: None, "space", root, library_title)
 
 
 def seed(docs_repo):
@@ -26,7 +26,9 @@ def test_initial_sync_builds_hierarchy(docs_repo):
     fake, state = FakeFeishu(), State()
     report = run(fake, state, docs_repo)
     assert report.ok
-    assert fake.children("root") == ["guides", "首页"]
+    assert fake.children("root") == ["Handbook"]
+    library = fake.token_of("Handbook")
+    assert fake.children(library) == ["guides", "首页"]
     guides = fake.token_of("guides")
     assert fake.children(guides) == ["deep", "快速开始"]
     assert fake.children(fake.token_of("deep")) == ["a"]
@@ -128,11 +130,12 @@ def test_parent_failure_blocks_children_then_recovers(docs_repo):
     report = run(fake, state, docs_repo)
     assert set(report.failed) == {"guides/", "guides/deep/", "guides/start.mdx", "guides/deep/a.md"}
     assert report.failed["guides/start.mdx"] == "上级节点同步失败"
-    assert fake.children("root") == ["首页"]
+    assert fake.children("root") == ["Handbook"]
+    assert fake.children(fake.token_of("Handbook")) == ["首页"]
 
     fake.fail_titles = set()
     assert run(fake, state, docs_repo).ok
-    assert fake.children("root") == ["guides", "首页"]
+    assert fake.children(fake.token_of("Handbook")) == ["guides", "首页"]
 
 
 def test_root_change_resets_state(docs_repo):
@@ -141,4 +144,43 @@ def test_root_change_resets_state(docs_repo):
     state = State(feishu_root="old-root", feishu={"index.mdx": FeishuNode("x", "y", "首页", "b")})
     run(fake, state, docs_repo, root="root")
     assert state.feishu_root == "root"
-    assert fake.children("root") == ["guides", "首页"]
+    assert state.feishu_library_token is None or fake.nodes[state.feishu_library_token]["parent"] == "root"
+    assert fake.children("root") == ["Handbook"]
+    assert fake.children(fake.token_of("Handbook")) == ["guides", "首页"]
+
+
+def test_library_node_uses_alias_text_and_can_be_renamed(docs_repo):
+    seed(docs_repo)
+    fake, state = FakeFeishu(), State()
+    run(fake, state, docs_repo, library_title="Team Docs")
+    assert fake.children("root") == ["Team Docs"]
+    assert "Team_Docs" not in fake.children("root")
+    run(fake, state, docs_repo, library_title="Field Notes")
+    assert fake.children("root") == ["Field Notes"]
+    assert state.feishu_library_title == "Field Notes"
+    assert set(fake.children(fake.token_of("Field Notes"))) == {"guides", "首页"}
+
+
+def test_pages_created_before_the_library_node_move_under_it(docs_repo):
+    seed(docs_repo)
+    fake = FakeFeishu()
+    fake.nodes["n-old"] = {"parent": "root", "title": "首页", "obj": "d-old"}
+    fake.docs["d-old"] = "old"
+    state = State(feishu_root="root", feishu={"index.mdx": FeishuNode("n-old", "d-old", "首页", None)})
+    assert run(fake, state, docs_repo).ok
+    library = fake.token_of("Handbook")
+    assert fake.nodes["n-old"]["parent"] == library
+    assert fake.children("root") == ["Handbook"]
+    fake.calls.clear()
+    assert run(fake, state, docs_repo).ok
+    assert [call for call in fake.calls if call[0] == "move"] == []
+
+
+def test_library_node_failure_does_not_create_pages(docs_repo):
+    seed(docs_repo)
+    fake, state = FakeFeishu(), State()
+    fake.fail_titles = {"Handbook"}
+    report = run(fake, state, docs_repo)
+    assert not report.ok and "Handbook" in report.failed
+    assert state.feishu == {}
+    assert fake.children("root") == []

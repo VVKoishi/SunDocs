@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from datetime import datetime, timedelta
 from typing import Callable
 
 from sundocs.engine import RunResult
@@ -11,18 +12,27 @@ log = logging.getLogger("sundocs.scheduler")
 _UNSET = object()
 
 
+def seconds_until_local_midnight(now: datetime) -> float:
+    """距离 now 所在时区下一次 0 点的秒数。now 不带时区时按本机本地时间理解。"""
+    local = now.astimezone() if now.tzinfo is None else now
+    upcoming = datetime.combine(local.date() + timedelta(days=1), datetime.min.time()).replace(tzinfo=local.tzinfo)
+    return max(0.0, upcoming.timestamp() - local.timestamp())
+
+
 class Scheduler:
     def __init__(
         self,
         engine,
-        poll_interval: float,
+        poll_interval: float | None = None,
         clock: Callable[[], float] = time.monotonic,
+        wall_clock: Callable[[], datetime] | None = None,
         base_delay: float = 5.0,
         max_delay: float = 600.0,
     ):
         self._engine = engine
         self._poll = poll_interval
         self._clock = clock
+        self._wall = wall_clock or (lambda: datetime.now().astimezone())
         self._base = base_delay
         self._max = max_delay
         self._wake = threading.Event()
@@ -51,8 +61,8 @@ class Scheduler:
                 return False
             self._forced = False
             self._last_head = _UNSET
-            log.exception("读取分支 HEAD 失败")
-            self._record(RunResult(error=f"读取分支 HEAD 失败：{type(exc).__name__}: {exc}"))
+            log.exception("读取文档目录失败")
+            self._record(RunResult(error=f"读取文档目录失败：{type(exc).__name__}: {exc}"))
             return True
         if head == self._last_head and not self._forced and not retry_due:
             return False
@@ -78,11 +88,23 @@ class Scheduler:
             self._retry_at = self._clock() + delay
             log.warning("同步未完全成功，%.0f 秒后重试：%s", delay, result.summary())
 
+    def next_scheduled_in(self) -> float:
+        if self._poll is not None:
+            return self._poll
+        return seconds_until_local_midnight(self._wall())
+
+    def sleep_for(self) -> float:
+        retry = self.next_retry_in()
+        scheduled = self.next_scheduled_in()
+        if retry is None:
+            return scheduled
+        return min(scheduled, retry)
+
     def run_forever(self, stop: threading.Event) -> None:
         while not stop.is_set():
             try:
                 self.tick()
             except Exception:  # noqa: BLE001 — 调度线程只能经由 stop 退出
                 log.exception("调度循环异常")
-            self._wake.wait(self._poll)
+            self._wake.wait(self.sleep_for())
             self._wake.clear()

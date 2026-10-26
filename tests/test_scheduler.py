@@ -1,8 +1,9 @@
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 
 from sundocs.engine import RunResult
-from sundocs.scheduler import Scheduler
+from sundocs.scheduler import Scheduler, seconds_until_local_midnight
 
 
 class FakeEngine:
@@ -106,6 +107,34 @@ def wait_until(predicate, timeout=5.0):
     while not predicate():
         assert time.monotonic() < deadline
         time.sleep(0.01)
+
+
+def test_seconds_until_local_midnight():
+    tz = timezone(timedelta(hours=8))
+    assert seconds_until_local_midnight(datetime(2026, 10, 26, 16, 40, tzinfo=tz)) == 7 * 3600 + 20 * 60
+    assert seconds_until_local_midnight(datetime(2026, 10, 27, 0, 0, tzinfo=tz)) == 86400
+    assert seconds_until_local_midnight(datetime(2026, 10, 26, 23, 59, 30, tzinfo=tz)) == 30
+
+
+def test_default_schedule_waits_until_local_midnight():
+    tz = timezone(timedelta(hours=8))
+    now = datetime(2026, 10, 26, 16, 40, tzinfo=tz)
+    engine = FakeEngine()
+    sched = Scheduler(engine, wall_clock=lambda: now)
+    assert sched.next_scheduled_in() == 7 * 3600 + 20 * 60
+    assert sched.sleep_for() == 7 * 3600 + 20 * 60
+    engine.ok = False
+    sched.tick()
+    assert sched.sleep_for() == 5.0
+
+
+def test_long_interval_still_retries_promptly():
+    now = [0.0]
+    engine = FakeEngine()
+    engine.ok = False
+    sched = Scheduler(engine, poll_interval=86400, clock=lambda: now[0])
+    sched.tick()
+    assert sched.sleep_for() == 5.0
 
 
 def test_run_forever_wakes_on_trigger_and_stops():

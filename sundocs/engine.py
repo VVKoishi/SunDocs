@@ -10,10 +10,11 @@ from sundocs.config import Settings
 from sundocs.docset import DOC_SUFFIXES, DocSet
 from sundocs.feishu.check import FeishuCheck, self_check
 from sundocs.feishu.sync import FeishuReport, sync_feishu
-from sundocs.gitrepo import GitRepo
+from sundocs.filesource import FileSource, Snapshot
 from sundocs.index import Index, IndexReport
+from sundocs.library import library_names, read_prefix_slug, write_prefix_slug
 from sundocs.state import StateStore
-from sundocs.publish import prepare_publish
+from sundocs.publish import ROOT_FILES, prepare_publish
 
 log = logging.getLogger("sundocs.engine")
 
@@ -59,9 +60,9 @@ class RunResult:
 
 
 class Engine:
-    def __init__(self, settings: Settings, repo: GitRepo, store: StateStore, index: Index, feishu_client=None):
+    def __init__(self, settings: Settings, source: FileSource, store: StateStore, index: Index, feishu_client=None):
         self._settings = settings
-        self._repo = repo
+        self._source = source
         self._store = store
         self._index = index
         self._feishu = feishu_client
@@ -69,45 +70,75 @@ class Engine:
         self.on_structure_change: Callable[[], None] | None = None
 
     def head(self) -> str | None:
-        return self._repo.rev_parse(self._settings.branch)
+        snap = self._source.scan()
+        return None if snap is None else snap.revision
+
+    def prepare_for_serve(self) -> bool:
+        """启动前把文档目录同步到发布目录，并整理站点文件。目录不存在时返回 False。"""
+        snap = self._source.scan()
+        if snap is None:
+            return False
+        self._publish(snap, prepare=True)
+        return True
+
+    def _publish(self, snap: Snapshot, prepare: bool) -> None:
+        s = self._settings
+        state = self._store.load()
+        _, slug = library_names(snap.root, s.repo_path.name)
+        recorded = s.snapshot_rev_file.read_text(encoding="utf-8").strip() if s.snapshot_rev_file.is_file() else ""
+        # 内容没变但还是旧的无前缀布局时也要重发，否则升级后 sundocs sync 不会挪文件。
+        stale = (
+            state.published_revision != snap.revision
+            or recorded != snap.revision
+            or not s.publish_dir.is_dir()
+            or not s.snapshot_dir.is_dir()
+            or read_prefix_slug(s.data_dir) != slug
+        )
+        before = _page_files(s.publish_dir) if stale and s.publish_dir.is_dir() else None
+        source_docs = DocSet.from_blobs(snap.files, snap.read)
+        if stale:
+            snap.sync_into(s.snapshot_dir, prefix=slug)
+            snap.sync_into(s.publish_dir, prefix=slug, hoist=ROOT_FILES)
+        if stale or prepare:
+            prepare_publish(s.publish_dir, source_docs.docs, s.repo_path.name, slug)
+        if stale and before is not None and before != _page_files(s.publish_dir) and self.on_structure_change:
+            try:
+                self.on_structure_change()
+            except Exception:
+                log.exception("重启文档站进程失败")
+        if stale:
+            write_prefix_slug(s.data_dir, slug)
+            s.snapshot_rev_file.write_text(snap.revision, encoding="utf-8")
+            state.published_revision = snap.revision
+            self._store.save(state)
+            log.info("文档站已更新到 %s", snap.revision[:10])
 
     def run(self) -> RunResult:
         s = self._settings
-        target = self.head()
-        if target is None:
-            return RunResult(error=f"文档仓库 {s.repo_path} 中找不到分支 {s.branch}")
+        snap = self._source.scan()
+        if snap is None:
+            return RunResult(error=f"文档目录不存在：{s.repo_path}")
 
         state = self._store.load()
 
         def save() -> None:
             self._store.save(state)
 
-        docs = DocSet.from_repo(self._repo, target)
-        if state.published_revision != target or not (s.publish_dir / ".git").exists():
-            before = _page_files(s.publish_dir) if (s.publish_dir / ".git").exists() else None
-            self._repo.checkout_worktree(s.publish_dir, target)
-            prepare_publish(s.publish_dir, docs.docs, s.repo_path.name)
-            if before is not None and before != _page_files(s.publish_dir) and self.on_structure_change:
-                try:
-                    self.on_structure_change()
-                except Exception:
-                    log.exception("重启文档站进程失败")
-            state.published_revision = target
-            save()
-            log.info("文档站已切换到 %s", target[:10])
-
-        result = RunResult(revision=target)
-
-        result.index = self._index.sync(docs, self._repo.read_blob)
+        alias, slug = library_names(snap.root, s.repo_path.name)
+        self._publish(snap, prepare=False)
+        state = self._store.load()
+        docs = DocSet.from_blobs(snap.files, snap.read)
+        result = RunResult(revision=snap.revision)
+        result.index = self._index.sync(docs.prefixed(slug), snap.read)
         if result.index.ok:
-            state.synced_revision = target
+            state.synced_revision = snap.revision
             save()
 
         if self._feishu is not None:
             result.feishu_check = self_check(self._feishu, s.feishu_root_node_token)
             if result.feishu_check.ok:
                 result.feishu = sync_feishu(
-                    self._feishu, state, docs, self._repo.read_blob, save,
-                    result.feishu_check.space_id, s.feishu_root_node_token,
+                    self._feishu, state, docs, snap.read, save,
+                    result.feishu_check.space_id, s.feishu_root_node_token, alias,
                 )
         return result

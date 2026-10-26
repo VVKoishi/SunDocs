@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import json
 import time
+from datetime import datetime
 from dataclasses import asdict
 from importlib import resources
 
@@ -14,8 +15,11 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from sundocs.chat import MAX_REFS, SEARCH_LIMIT, site_url, answer_stream, build_suggest_messages, collect_hits, parse_suggestions, search_payload
-from sundocs.docset import DocSet, extract_title
+from sundocs.docset import extract_title
+from sundocs.filesource import published_docset, read_bytes
 from sundocs.knowledge import KnowledgeBase
+from sundocs.library import read_prefix_slug
+from sundocs.scheduler import seconds_until_local_midnight
 from sundocs.llm import LLMError
 from sundocs.navigation import nav_menu
 from sundocs.widget import static_dir
@@ -34,17 +38,19 @@ def _chat_page() -> str:
     return resources.files("sundocs").joinpath("static", "chat.html").read_text(encoding="utf-8")
 
 
-def create_app(settings, repo, store, index, scheduler, mcp, chat_client=None, supervisor=None) -> Starlette:
-    def published_docs() -> DocSet | None:
-        revision = store.load().published_revision
-        return DocSet.from_repo(repo, revision) if revision else None
+def create_app(settings, store, index, scheduler, mcp, chat_client=None, supervisor=None) -> Starlette:
+    def published_docs():
+        if not store.load().published_revision:
+            return None
+        return published_docset(settings.snapshot_dir, read_prefix_slug(settings.data_dir))
 
     def load_source(site_path: str) -> str | None:
         docs = published_docs()
         path = docs.resolve_site_path(site_path) if docs else None
         if path is None:
             return None
-        return repo.read_blob(docs.docs[path]).decode("utf-8", "replace")
+        data = read_bytes(settings.snapshot_dir, path)
+        return data.decode("utf-8", "replace") if data is not None else None
 
     def markdown_response(text: str | None):
         if text is None:
@@ -55,8 +61,14 @@ def create_app(settings, repo, store, index, scheduler, mcp, chat_client=None, s
         state = store.load()
         last = scheduler.last_result
         return {
-            "branch": settings.branch,
-            "branch_head": repo.rev_parse(settings.branch),
+            "document_dir": str(settings.repo_path),
+            "sync_schedule": "local-midnight" if settings.poll_interval is None else "interval",
+            "sync_interval_seconds": settings.poll_interval,
+            "next_sync_in_seconds": (
+                seconds_until_local_midnight(datetime.now().astimezone())
+                if settings.poll_interval is None
+                else settings.poll_interval
+            ),
             "published_revision": state.published_revision,
             "synced_revision": state.synced_revision,
             "index": index.stats(),
@@ -128,7 +140,8 @@ def create_app(settings, repo, store, index, scheduler, mcp, chat_client=None, s
         key = (revision, path)
         if key in suggestion_cache:
             return {"suggestions": suggestion_cache[key]}
-        text = repo.read_blob(docs.docs[path]).decode("utf-8", "replace")
+        data = read_bytes(settings.snapshot_dir, path)
+        text = data.decode("utf-8", "replace") if data is not None else ""
         try:
             raw = chat_client.complete(settings.llm_model, build_suggest_messages(extract_title(text, path), text))
         except LLMError as exc:
@@ -190,7 +203,7 @@ def create_app(settings, repo, store, index, scheduler, mcp, chat_client=None, s
             docs = published_docs() if page else None
             page_path = docs.resolve_site_path(page) if docs else None
             revision = store.load().published_revision
-            files = KnowledgeBase(repo, revision) if revision else None  # 只读：只能列出、读取已发布知识库里的文件
+            files = KnowledgeBase(settings.snapshot_dir) if revision else None  # 只读：只能列出、读取已发布的文档目录
             ref_docs = published_docs() if refs else None
             ref_paths = list(dict.fromkeys(p for p in (ref_docs.resolve_site_path(r) for r in refs[:20]) if p)) if ref_docs else []
             ref_paths = ref_paths[:MAX_REFS]

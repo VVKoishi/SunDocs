@@ -96,7 +96,25 @@ def _parse_tab(raw: object) -> tuple[list[str], str | None] | str:
     return parts, alias
 
 
-def build_tabs(doc_paths: Iterable[str], tabs_config: Iterable[object], root_name: str = "docs") -> tuple[list[dict], list[str]]:
+def _prefix_tree(items: list, prefix: str) -> list:
+    """页面路径加上知识库前缀；分组名称保持原样。"""
+    if not prefix:
+        return items
+    prefixed = []
+    for item in items:
+        if isinstance(item, str):
+            prefixed.append(f"{prefix}/{item}" if item else prefix)
+        else:
+            prefixed.append({**item, "pages": _prefix_tree(item["pages"], prefix)})
+    return prefixed
+
+
+def build_tabs(
+    doc_paths: Iterable[str],
+    tabs_config: Iterable[object],
+    root_name: str = "docs",
+    path_prefix: str = "",
+) -> tuple[list[dict], list[str]]:
     paths = list(doc_paths)
     tabs: list[dict] = []
     warnings: list[str] = []
@@ -113,7 +131,7 @@ def build_tabs(doc_paths: Iterable[str], tabs_config: Iterable[object], root_nam
             continue
         name = alias or (parts[-1] if parts else root_name)
         # 页面和文件夹放在同一个 pages 里：文件夹成为可折叠的分组，直接放在标签页文件夹里的页面不再套一层同名分组
-        tabs.append({"tab": name, "pages": _items("/".join(parts), root)})
+        tabs.append({"tab": name, "pages": _prefix_tree(_items("/".join(parts), root), path_prefix)})
     return tabs, warnings
 
 
@@ -180,7 +198,9 @@ def _read_config(value: object) -> list | None:
     return tabs
 
 
-def apply_navigation(publish_dir: Path, doc_paths: Iterable[str], root_name: str = "docs") -> list[str]:
+def apply_navigation(
+    publish_dir: Path, doc_paths: Iterable[str], root_name: str = "docs", path_prefix: str = ""
+) -> list[str]:
     """按 docs.json 的 sundocs.tabs 改写发布目录里的 navigation；任何问题都只记警告，不抛异常。"""
     target = Path(publish_dir) / "docs.json"
     warnings: list[str] = []
@@ -192,19 +212,19 @@ def apply_navigation(publish_dir: Path, doc_paths: Iterable[str], root_name: str
         if not isinstance(data, dict):
             warnings.append("docs.json 顶层不是对象，跳过生成导航")
         elif "sundocs" in data:
-            warnings.extend(_rewrite(target, data, doc_paths, root_name))
+            warnings.extend(_rewrite(target, data, doc_paths, root_name, path_prefix))
     for warning in warnings:
         log.warning(warning)
     return warnings
 
 
-def _rewrite(target: Path, data: dict, doc_paths: Iterable[str], root_name: str) -> list[str]:
+def _rewrite(target: Path, data: dict, doc_paths: Iterable[str], root_name: str, path_prefix: str = "") -> list[str]:
     warnings: list[str] = []
     tabs_config = _read_config(data.pop("sundocs"))
     if tabs_config is None:
         warnings.append("docs.json 的 sundocs.tabs 必须是非空列表，已忽略并保留原 navigation")
     else:
-        tabs, warnings = build_tabs(doc_paths, tabs_config, root_name)
+        tabs, warnings = build_tabs(doc_paths, tabs_config, root_name, path_prefix)
         if tabs:
             data["navigation"] = {"tabs": tabs}
         else:

@@ -102,6 +102,17 @@ def test_new_sibling_folder_is_picked_up_without_config_change():
     assert names == ["notes/plans", "notes/specs", "notes2"]
 
 
+def test_path_prefix_is_added_to_page_paths_only():
+    tabs, warnings = build_tabs(
+        DOCS_TREE, [{"path": ".", "name": "Team Docs"}], root_name="docs", path_prefix="Team_Docs"
+    )
+    assert warnings == []
+    assert tabs[0]["tab"] == "Team Docs"
+    assert tabs[0]["pages"][0] == "Team_Docs/index"
+    assert tabs[0]["pages"][1]["pages"] == ["Team_Docs/notes/plans/a", "Team_Docs/notes/plans/b"]
+    assert nav_menu({"tabs": tabs})[0]["items"][0]["href"].startswith("/Team_Docs/")
+
+
 def test_alias_replaces_display_name_only():
     tabs, warnings = build_tabs(DOCS_TREE, [{"path": ".", "name": "Handbook"}, {"path": "notes", "name": "能力"}], root_name="docs")
     assert warnings == []

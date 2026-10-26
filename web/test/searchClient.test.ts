@@ -19,18 +19,19 @@ function search(client: ReturnType<typeof createSearchClient>, requests: Array<{
   return client.search({ requests } as never) as unknown as Promise<Results>;
 }
 
-it("toAlgoliaHits 拆分章节层级", () => {
+it("toAlgoliaHits 把章节和正文片段分成两行", () => {
   const [hit, top] = toAlgoliaHits(payload);
   expect(hit.objectID).toBe("guides/start#0");
   expect(hit.url).toBe("/guides/start#windows");
-  expect(hit.type).toBe("lvl2");
-  expect(hit.hierarchy).toMatchObject({ lvl0: "快速开始", lvl1: "安装", lvl2: "Windows", lvl3: null });
-  expect(hit.content).toBe("运行安装包");
-  expect(hit._highlightResult.hierarchy.lvl1).toMatchObject({ value: "安装", matchLevel: "none" });
-  expect(hit._snippetResult.content).toMatchObject({ value: "运行安装包", matchLevel: "none" });
+  expect(hit.type).toBe("lvl1");
+  expect(hit.hierarchy).toMatchObject({ lvl0: "快速开始", lvl1: "安装 / Windows", lvl2: null });
+  expect(hit.content).toContain("运行安装包");
+  expect(hit.content).toContain("快速开始");
+  expect(hit._snippetResult.content.value).toContain("运行安装包");
   expect(top.objectID).toBe("index#1");
-  expect(top.type).toBe("lvl0");
-  expect(top.hierarchy.lvl1).toBe("");
+  expect(top.type).toBe("lvl1");
+  expect(top.hierarchy.lvl1).toBe("首页");
+  expect(top.content).toContain("欢迎");
 });
 
 it("toAlgoliaHits 转义会被 DocSearch 当作 HTML 渲染的字段", () => {
@@ -39,11 +40,25 @@ it("toAlgoliaHits 转义会被 DocSearch 当作 HTML 渲染的字段", () => {
     mode: "keyword",
     warning: null,
   });
-  expect(hit.content).toBe("x &lt; y &amp; &quot;z&quot;");
-  expect(hit._snippetResult.content.value).toBe("x &lt; y &amp; &quot;z&quot;");
+  expect(hit.content).toBe("Array&lt;T&gt;<br>x &lt; y &amp; &quot;z&quot;");
+  expect(hit._snippetResult.content.value).toBe("Array&lt;T&gt;<br>x &lt; y &amp; &quot;z&quot;");
   expect(hit.hierarchy.lvl1).toBe("&lt;img src=x onerror=1&gt;");
   expect(hit._snippetResult.hierarchy.lvl1.value).toBe("&lt;img src=x onerror=1&gt;");
-  expect(hit._highlightResult.hierarchy.lvl0.value).toBe("Array<T>");
+  expect(hit._highlightResult.hierarchy.lvl0.value).toBe("Array&lt;T&gt;");
+});
+
+it("高亮搜索词并附上向量相关度", () => {
+  const [hit] = toAlgoliaHits(
+    {
+      hits: [{ path: "a", url: "/a", title: "规则", heading: "落点", snippet: "心愿栏收纳心愿", score: 0.86 }],
+      mode: "hybrid",
+      warning: null,
+    },
+    "心愿",
+  );
+  expect(hit._snippetResult.content.value).toContain("<mark>心愿</mark>栏收纳<mark>心愿</mark>");
+  expect(hit._snippetResult.content.value).toContain("相关度 100%");
+  expect(hit._snippetResult.content.value).toContain("规则");
 });
 
 it("search 编码中文和特殊字符", async () => {

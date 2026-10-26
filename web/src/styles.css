@@ -73,6 +73,80 @@
   display: none;
 }
 
+/* 搜索弹窗对齐 Mintlify：大面板 16px（rounded-2xl），条目和顶栏搜索框同为 12px（rounded-xl）。 */
+.sun-root {
+  --docsearch-border-radius: 12px;
+  --docsearch-modal-background: #fafafa;
+  --docsearch-hit-background: #fff;
+  --docsearch-searchbox-focus-background: #fff;
+  --docsearch-footer-background: #fff;
+  --docsearch-subtle-color: rgb(238, 242, 240);
+  --docsearch-text-color: rgb(17, 24, 39);
+  --docsearch-muted-color: rgb(107, 114, 128);
+  --docsearch-modal-shadow: 0 16px 40px rgba(17, 24, 39, 0.12);
+}
+
+.sun-root.dark {
+  --docsearch-modal-background: #0a0d0d;
+  --docsearch-hit-background: #111716;
+  --docsearch-searchbox-focus-background: #0a0d0d;
+  --docsearch-footer-background: #0a0d0d;
+  --docsearch-subtle-color: rgba(255, 255, 255, 0.1);
+  --docsearch-text-color: rgb(229, 231, 235);
+  --docsearch-muted-color: rgb(156, 163, 175);
+  --docsearch-modal-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+.sun-root .DocSearch-Container {
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+.sun-root .DocSearch-Modal {
+  border: 1px solid var(--docsearch-subtle-color);
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.sun-root .DocSearch-Form {
+  border-radius: 16px 16px 0 0;
+}
+
+.sun-root .DocSearch-Footer {
+  border-radius: 0 0 16px 16px;
+}
+
+.sun-root .DocSearch-Hit,
+.sun-root .DocSearch-Hit a,
+.sun-root .DocSearch-Hit--AskAI {
+  border-radius: 12px;
+}
+
+.sun-root .DocSearch-Commands-Key {
+  border-radius: 6px;
+}
+
+.sun-root .DocSearch-Hit-content-wrapper {
+  white-space: normal;
+  line-height: 1.45;
+}
+
+.sun-root .DocSearch-Hit-path {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  white-space: normal;
+  line-height: 1.45;
+  font-size: 0.8em;
+}
+
+.sun-root .DocSearch-Hit mark {
+  background: color-mix(in srgb, var(--docsearch-primary-color) 22%, transparent);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 0.15em;
+}
+
 .sun-root {
   --radius: 0.625rem;
   --background: oklch(1 0 0);

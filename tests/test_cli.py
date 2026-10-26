@@ -24,13 +24,11 @@ def test_build_runtime_wires_optional_clients(tmp_path, docs_repo):
     assert full.chat is not None and full.feishu is not None and full.index.mode == "hybrid"
 
 
-def test_check_reports_missing_branch_and_binaries(tmp_path, docs_repo, capsys):
-    docs_repo.write("index.mdx", "# Home")
-    docs_repo.commit()
-    code = check(make_settings(tmp_path, docs_repo.path, SUNDOCS_BRANCH="release"))
+def test_check_reports_missing_directory_and_binaries(tmp_path, capsys):
+    code = check(make_settings(tmp_path, tmp_path / "missing-docs"))
     out = capsys.readouterr().out
     assert code == 1
-    assert "找不到分支 release" in out
+    assert "文档目录不存在" in out
     assert "caddy.exe" in out and "mint.cmd" in out
     assert "问答不可用" in out
 
@@ -136,12 +134,10 @@ def test_start_refuses_when_already_running(tmp_path, docs_repo, capsys):
     assert json.loads(pid_file.read_text(encoding="utf-8")) == record
 
 
-def test_start_rewrites_navigation_when_publish_dir_already_checked_out(tmp_path, docs_repo, monkeypatch):
+def test_start_rewrites_navigation_from_the_document_directory(tmp_path, docs_repo, monkeypatch):
     docs_repo.write("docs.json", '{"navigation": {"groups": []}, "sundocs": {"tabs": ["guides"]}}')
     docs_repo.write("guides/a.mdx", "# A")
-    head = docs_repo.commit()
     settings = make_settings(tmp_path, docs_repo.path)
-    cli.build_runtime(settings).repo.checkout_worktree(settings.publish_dir, head)  # 升级前发布的目录：未改写导航
 
     class FailingSupervisor:
         def __init__(self, specs, log_dir):

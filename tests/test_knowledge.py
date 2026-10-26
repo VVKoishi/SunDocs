@@ -1,6 +1,5 @@
 import pytest
 
-from sundocs.gitrepo import GitRepo
 from sundocs.knowledge import MAX_READ_CHARS, KnowledgeBase
 
 
@@ -13,9 +12,7 @@ def kb(docs_repo):
     docs_repo.write("snippets/part.mdx", "片段")
     docs_repo.write("data/long.md", "字" * (MAX_READ_CHARS * 2 + 10))
     (docs_repo.path / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n\xff\xfe\x00")
-    docs_repo.git("add", "-A")
-    rev = docs_repo.commit()
-    return KnowledgeBase(GitRepo(docs_repo.path), rev)
+    return KnowledgeBase(docs_repo.path)
 
 
 def test_list_returns_every_tracked_file_sorted(kb):

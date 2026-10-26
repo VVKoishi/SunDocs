@@ -6,7 +6,7 @@ import re
 import time
 from typing import Iterator
 
-from sundocs.index import SearchHit
+from sundocs.index import SearchHit, query_terms
 from sundocs.knowledge import MAX_LIST, normalize_path
 from sundocs.llm import LLMError
 
@@ -29,11 +29,11 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "list_files",
-            "description": "列出知识库目录里的文件（只读）。prefix 为目录前缀（可省略，表示全部），结果按路径排序。",
+            "description": "列出知识库目录里的文件（只读）。prefix 为路径前缀（含知识库前缀，与列出的路径一致）；省略则列出全部。结果按路径排序。",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "prefix": {"type": "string", "description": "目录前缀，例如 guides；省略则列出全部"},
+                    "prefix": {"type": "string", "description": "路径前缀，含知识库前缀，与列出的路径一致；省略则列出全部"},
                     "limit": {"type": "integer", "description": f"最多返回多少条，默认并最多 {MAX_LIST}"},
                 },
             },
@@ -43,11 +43,11 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "read_file",
-            "description": "读取知识库目录里某个文本文件的内容（只读）。path 为相对知识库根目录的路径；内容很长时用 offset 继续读后面的部分。",
+            "description": "读取知识库目录里某个文本文件的内容（只读）。path 为 list_files 返回的路径（含知识库前缀）；内容很长时用 offset 继续读后面的部分。",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "path": {"type": "string", "description": "相对路径，例如 guides/start.md"},
+                    "path": {"type": "string", "description": "list_files 返回的路径，含知识库前缀，与站点 URL 去掉开头斜杠后一致"},
                     "offset": {"type": "integer", "description": "从第几个字符开始读，默认 0"},
                 },
                 "required": ["path"],
@@ -61,7 +61,7 @@ PAGE_CHUNKS = 2
 REF_CHUNKS = 12  # 用户特意引用的每份文档最多取多少个片段
 MAX_REFS = 5
 MAX_QUOTE = 2000
-SNIPPET_CHARS = 160
+SNIPPET_CHARS = 240
 SEARCH_LIMIT = 20
 MAX_SEARCH_QUERY = 200
 
@@ -99,6 +99,38 @@ def _label(hit: SearchHit) -> str:
     return f"{hit.title} > {hit.heading}" if hit.heading else hit.title
 
 
+def _snippet(text: str, query: str, limit: int = SNIPPET_CHARS) -> str:
+    """取包含搜索词的一段，比整段截头更能看出命中在哪里。"""
+    flat = " ".join(text.split())
+    if len(flat) <= limit:
+        return flat
+    lower = flat.casefold()
+    probes = [query.strip().casefold(), *[part.casefold() for part in query.split() if part.strip()]]
+    at = -1
+    for probe in probes:
+        found = lower.find(probe) if probe else -1
+        if found >= 0:
+            at = found
+            break
+    if at < 0:
+        for term in query_terms(query):
+            found = lower.find(term)
+            if found >= 0:
+                at = found
+                break
+    if at < 0:
+        return flat[:limit] + "…"
+    end = min(len(flat), max(at + limit // 2, at + 1))
+    start = max(0, end - limit)
+    end = min(len(flat), start + limit)
+    chunk = flat[start:end]
+    if start:
+        chunk = "…" + chunk
+    if end < len(flat):
+        chunk += "…"
+    return chunk
+
+
 def _truncate(text: str, limit: int) -> str:
     return text[:limit] + "…" if len(text) > limit else text
 
@@ -130,14 +162,15 @@ def search_payload(index, query: str, limit: int = SEARCH_LIMIT) -> dict:
     query = query.strip()[:MAX_SEARCH_QUERY]
     if not query:
         return {"hits": [], "mode": "keyword", "warning": None}
-    result = index.search(query, max(1, min(int(limit), 50)), keyword_only=True)
+    result = index.search(query, max(1, min(int(limit), 50)))
     hits = [
         {
             "path": hit.path,
             "url": site_url(hit.path),
             "title": hit.title,
             "heading": hit.heading,
-            "snippet": _truncate(" ".join(hit.text.split()), SNIPPET_CHARS),
+            "snippet": _snippet(hit.text, query),
+            "score": hit.score,
         }
         for hit in result.hits
     ]

@@ -19,11 +19,10 @@ import uvicorn
 
 from sundocs.caddy import render_caddyfile
 from sundocs.config import ConfigError, Settings, load_settings
-from sundocs.docset import DocSet
 from sundocs.engine import Engine
 from sundocs.feishu.check import self_check
 from sundocs.feishu.client import FeishuClient
-from sundocs.gitrepo import GitRepo
+from sundocs.filesource import FileSource
 from sundocs.index import Index
 from sundocs.lifecycle import ConsoleGuard, Lifecycle, background_streams, describe_context
 from sundocs.llm import LLMClient
@@ -33,12 +32,11 @@ from sundocs.scheduler import Scheduler
 from sundocs.state import StateStore
 from sundocs.supervisor import Supervisor, kill_tree
 from sundocs.web import create_app
-from sundocs.publish import prepare_publish
 
 
 @dataclass
 class Runtime:
-    repo: GitRepo
+    source: FileSource
     store: StateStore
     index: Index
     chat: LLMClient | None
@@ -49,7 +47,7 @@ class Runtime:
 
 
 def build_runtime(settings: Settings) -> Runtime:
-    repo = GitRepo(settings.repo_path)
+    source = FileSource(settings.repo_path)
     store = StateStore(settings.state_file)
     embedder = (
         LLMClient(settings.embedding_api_base, settings.embedding_api_key, embedding_blocks=settings.embedding_blocks)
@@ -64,9 +62,9 @@ def build_runtime(settings: Settings) -> Runtime:
         if settings.feishu_enabled
         else None
     )
-    engine = Engine(settings, repo, store, index, feishu)
+    engine = Engine(settings, source, store, index, feishu)
     scheduler = Scheduler(engine, settings.poll_interval)
-    return Runtime(repo, store, index, chat, feishu, engine, scheduler, build_mcp(repo, store, index))
+    return Runtime(source, store, index, chat, feishu, engine, scheduler, build_mcp(settings.snapshot_dir, store, index))
 
 
 def _pid_file(settings: Settings) -> Path:
@@ -141,16 +139,18 @@ def start(settings: Settings, background: bool = False) -> int:
     )
     lifecycle.event(f"启动（{'后台' if background else '前台'}）：{describe_context()}")
     lifecycle.event(f"上一次运行：{lifecycle.describe_previous_run()}")
+    kill_note = lifecycle.explain_external_kill()
+    if kill_note:
+        lifecycle.event(kill_note)
+    process_note = lifecycle.previous_processes_note()
+    if process_note:
+        for line in process_note.splitlines():
+            lifecycle.event(line)
     runtime = build_runtime(settings)
-    head = runtime.repo.rev_parse(settings.branch)
-    if head is None:
-        print(f"错误：文档仓库 {settings.repo_path} 中找不到分支 {settings.branch}")
-        lifecycle.record_exit("文档仓库里找不到分支")
+    if not runtime.engine.prepare_for_serve():
+        print(f"错误：文档目录不存在：{settings.repo_path}")
+        lifecycle.record_exit("文档目录不存在")
         return 1
-    if not (settings.publish_dir / ".git").exists():
-        runtime.repo.checkout_worktree(settings.publish_dir, head)
-    # 无条件执行：升级前已发布的目录没有整理过；每一步都可重复执行
-    prepare_publish(settings.publish_dir, DocSet.from_repo(runtime.repo, head).docs, settings.repo_path.name)
     (settings.data_dir / "Caddyfile").write_text(render_caddyfile(settings), encoding="utf-8")
     pid_file.write_text(
         json.dumps({"pid": os.getpid(), "created": _process_created(os.getpid())}), encoding="utf-8"
@@ -178,7 +178,7 @@ def start(settings: Settings, background: bool = False) -> int:
     print(f"问答：{site}/sun/chat")
     print(f"MCP：{site}/mcp")
     app = create_app(
-        settings, runtime.repo, runtime.store, runtime.index, runtime.scheduler, runtime.mcp, runtime.chat, supervisor
+        settings, runtime.store, runtime.index, runtime.scheduler, runtime.mcp, runtime.chat, supervisor
     )
     guard = ConsoleGuard(lifecycle, background)
     guard.install()
@@ -377,10 +377,24 @@ def uninstall_task(settings: Settings, runner=subprocess.run) -> int:
     return 0
 
 
+def sync(settings: Settings) -> int:
+    url = f"http://127.0.0.1:{settings.internal_port}/sun/sync"
+    request = urllib.request.Request(url, data=b"", method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            response.read()
+    except Exception as exc:  # noqa: BLE001 — 服务没起来或端口不对时，把原因告诉操作的人
+        print(f"触发更新失败：{exc}")
+        print("请确认 sundocs 已在运行")
+        return 1
+    print("已触发文档更新")
+    return 0
+
+
 def check(settings: Settings) -> int:
     problems: list[str] = []
-    if GitRepo(settings.repo_path).rev_parse(settings.branch) is None:
-        problems.append(f"文档仓库 {settings.repo_path} 中找不到分支 {settings.branch}")
+    if not settings.repo_path.is_dir():
+        problems.append(f"文档目录不存在：{settings.repo_path}")
     if not caddy_exe(settings).exists():
         problems.append(f"缺少 {caddy_exe(settings)}，请按 README 下载 caddy.exe")
     if not (node_dir(settings) / "node.exe").exists():
@@ -417,7 +431,7 @@ def main(argv: list[str] | None = None) -> int:
     start_parser.add_argument(
         "--background", action="store_true", help="后台运行：忽略 Ctrl+C / Ctrl+Break，输出写到 data\\logs\\console.*"
     )
-    for name in ("stop", "restart", "check", "ensure", "install-task", "uninstall-task"):
+    for name in ("stop", "restart", "sync", "check", "ensure", "install-task", "uninstall-task"):
         sub.add_parser(name)
     args = parser.parse_args(argv)
     try:
@@ -430,6 +444,7 @@ def main(argv: list[str] | None = None) -> int:
     commands = {
         "stop": stop,
         "restart": restart,
+        "sync": sync,
         "check": check,
         "ensure": ensure,
         "install-task": install_task,

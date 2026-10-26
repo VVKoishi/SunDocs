@@ -26,7 +26,7 @@ export const searchModal = {
   close: () => setState({ open: false }),
 };
 
-const searchClient = createSearchClient();
+const searchClient = createSearchClient((...args) => fetch(...args), 300);
 
 const navigator: DocSearchModalProps["navigator"] = {
   navigate: ({ itemUrl }) => navigateInSite(itemUrl),

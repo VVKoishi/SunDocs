@@ -24,7 +24,7 @@ def test_defaults_and_fallbacks(tmp_path):
     s = load_settings(tmp_path, environ={})
     assert s.repo_path == Path("D:\\docs")
     assert s.branch == "main"
-    assert s.poll_interval == 10.0
+    assert s.poll_interval is None
     assert (s.site_port, s.internal_port, s.mint_port) == (80, 8765, 3333)
     assert s.llm_api_base == "http://llm.lan/v1"
     assert s.embedding_api_base == "http://llm.lan/v1"

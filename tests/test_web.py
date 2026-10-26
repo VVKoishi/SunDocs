@@ -5,7 +5,7 @@ from helpers import make_settings
 from starlette.testclient import TestClient
 
 from sundocs.docset import DocSet
-from sundocs.gitrepo import GitRepo
+from sundocs.filesource import FileSource
 from sundocs.index import Index
 from sundocs.llm import LLMError
 from sundocs.mcp_server import build_mcp
@@ -24,16 +24,18 @@ class StubSupervisor:
 def make_client(tmp_path, docs_repo, chat=None, client=("testclient", 50000), **env):
     docs_repo.write("index.mdx", "---\ntitle: 首页\n---\n# Home\n\n欢迎")
     docs_repo.write("guides/start.md", "# Start\n\n安装步骤")
-    rev = docs_repo.commit()
     settings = make_settings(tmp_path, docs_repo.path, **env)
-    repo = GitRepo(docs_repo.path)
+    snap = FileSource(docs_repo.path).scan()
+    snap.sync_into(settings.snapshot_dir)
     store = StateStore(settings.state_file)
-    store.save(State(published_revision=rev))
+    store.save(State(published_revision=snap.revision))
     index = Index(settings.index_file)
-    index.sync(DocSet.from_repo(repo, rev), repo.read_blob)
+    index.sync(DocSet.from_blobs(snap.files, snap.read), snap.read)
     scheduler = Scheduler(engine=None, poll_interval=1)
-    app = create_app(settings, repo, store, index, scheduler, build_mcp(repo, store, index), chat, StubSupervisor())
-    return TestClient(app, client=client), scheduler, rev
+    app = create_app(
+        settings, store, index, scheduler, build_mcp(settings.snapshot_dir, store, index), chat, StubSupervisor()
+    )
+    return TestClient(app, client=client), scheduler, snap.revision
 
 
 def events(text):
@@ -75,7 +77,10 @@ def test_health(tmp_path, docs_repo):
     with client:
         body = client.get("/sun/health").json()
     assert body["published_revision"] == rev
-    assert body["branch_head"] == rev
+    assert body["document_dir"] == str(docs_repo.path)
+    assert body["sync_schedule"] == "local-midnight"
+    assert body["sync_interval_seconds"] is None
+    assert 0 < body["next_sync_in_seconds"] <= 86400
     assert body["processes"] == {"mint": {"running": True}}
     assert body["index"]["documents"] == 2 and body["index_mode"] == "keyword"
     assert body["chat_configured"] is False
@@ -167,7 +172,7 @@ def test_search_returns_site_urls(tmp_path, docs_repo):
     body = client.get("/sun/search", params={"q": "安装"}).json()
     assert body["hits"][0]["url"] == "/guides/start"
     assert body["hits"][0]["title"] == "start"
-    assert set(body["hits"][0]) == {"path", "url", "title", "heading", "snippet"}
+    assert set(body["hits"][0]) == {"path", "url", "title", "heading", "snippet", "score"}
     assert client.get("/sun/search", params={"q": "安装", "limit": "abc"}).status_code == 200
 
 
@@ -291,6 +296,39 @@ def test_chat_with_references_retrieves_those_documents_first_and_names_them(tmp
     assert sources[0]["path"] == "guides/start.md"
     last = chat.event_calls[0]["messages"][-1]["content"]
     assert "用户特意引用了这些文档：《start》" in last
+
+
+def test_library_prefix_serves_new_urls_and_rejects_old_ones(tmp_path, docs_repo):
+    from sundocs.knowledge import KnowledgeBase
+    from sundocs.library import write_prefix_slug
+    from sundocs.mcp_server import list_docs, read_doc
+
+    docs_repo.write("guides/start.md", "# Start\n\n安装步骤")
+    settings = make_settings(tmp_path, docs_repo.path)
+    snap = FileSource(docs_repo.path).scan()
+    snap.sync_into(settings.snapshot_dir, prefix="Team_Docs")
+    write_prefix_slug(settings.data_dir, "Team_Docs")
+    store = StateStore(settings.state_file)
+    store.save(State(published_revision=snap.revision))
+    index = Index(settings.index_file)
+    index.sync(DocSet.from_blobs(snap.files, snap.read).prefixed("Team_Docs"), snap.read)
+    app = create_app(
+        settings, store, index, Scheduler(engine=None, poll_interval=1), build_mcp(settings.snapshot_dir, store, index)
+    )
+    client = TestClient(app, client=("testclient", 50000))
+    with client:
+        assert client.get("/sun/source", params={"path": "/Team_Docs/guides/start"}).status_code == 200
+        assert client.get("/sun/source", params={"path": "/guides/start"}).status_code == 404
+        hit = client.get("/sun/search", params={"q": "安装"}).json()["hits"][0]
+    assert hit["path"] == "Team_Docs/guides/start.md" and hit["url"] == "/Team_Docs/guides/start"
+    kb = KnowledgeBase(settings.snapshot_dir)
+    assert [item["path"] for item in kb.list_files()["files"] if item["path"].endswith(".md")] == ["Team_Docs/guides/start.md"]
+    assert "安装步骤" in kb.read_file("Team_Docs/guides/start.md")["content"]
+    assert "error" in kb.read_file("guides/start.md")
+    assert read_doc(store, settings.snapshot_dir, "Team_Docs/guides/start.md")["path"] == "Team_Docs/guides/start.md"
+    assert read_doc(store, settings.snapshot_dir, "guides/start.md") == {"error": "not_found"}
+    listed = [item["path"] for item in list_docs(store, settings.snapshot_dir)["files"] if item["path"].endswith(".md")]
+    assert listed == ["Team_Docs/guides/start.md"]
 
 
 def test_chat_ignores_malformed_references(tmp_path, docs_repo):

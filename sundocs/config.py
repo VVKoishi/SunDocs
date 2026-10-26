@@ -44,7 +44,7 @@ class Settings:
     project_dir: Path
     repo_path: Path
     branch: str
-    poll_interval: float
+    poll_interval: float | None
     site_port: int
     lan_host: str
     internal_port: int
@@ -73,6 +73,14 @@ class Settings:
     @property
     def publish_dir(self) -> Path:
         return self.data_dir / "publish"
+
+    @property
+    def snapshot_dir(self) -> Path:
+        return self.data_dir / "snapshot"
+
+    @property
+    def snapshot_rev_file(self) -> Path:
+        return self.data_dir / "snapshot.rev"
 
     @property
     def state_file(self) -> Path:
@@ -109,7 +117,7 @@ def load_settings(project_dir: Path, environ: Mapping[str, str] | None = None) -
 
     repo = get("SUNDOCS_REPO_PATH")
     if not repo:
-        raise ConfigError("sundocs.env 缺少 SUNDOCS_REPO_PATH（文档仓库路径）")
+        raise ConfigError("sundocs.env 缺少 SUNDOCS_REPO_PATH（文档目录）")
 
     embedding_format = get("EMBEDDING_INPUT_FORMAT", "text").lower()
     if embedding_format not in ("text", "blocks"):
@@ -118,11 +126,12 @@ def load_settings(project_dir: Path, environ: Mapping[str, str] | None = None) -
 
     llm_base = get("LLM_API_BASE").rstrip("/")
     llm_key = get("LLM_API_KEY")
+    raw_poll = get("SUNDOCS_POLL_INTERVAL_SECONDS")
     return Settings(
         project_dir=project_dir,
         repo_path=Path(repo),
         branch=get("SUNDOCS_BRANCH", "main"),
-        poll_interval=float(get("SUNDOCS_POLL_INTERVAL_SECONDS", "10")),
+        poll_interval=float(raw_poll) if raw_poll else None,
         site_port=int(get("SUNDOCS_SITE_PORT", "80")),
         lan_host=get("SUNDOCS_LAN_HOST") or detect_lan_ip(),
         internal_port=int(get("SUNDOCS_INTERNAL_PORT", "8765")),

@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 
 from sundocs.docset import DOC_SUFFIXES, extract_title
-from sundocs.gitrepo import GitError
+from sundocs.filesource import iter_files, read_bytes
 
 MAX_READ_CHARS = 20000
 MAX_LIST = 200
@@ -26,15 +26,15 @@ def normalize_path(raw: object) -> str | None:
 
 
 class KnowledgeBase:
-    """知识库目录（某个提交里的全部已跟踪文件）的只读视图：只能列出和读取，没有任何写入能力。
+    """已发布文档目录的只读视图：只能列出和读取，没有任何写入能力。
 
-    所有访问都是"在该提交的文件清单里按路径查找，再按 blob 读取"，不经过磁盘路径，所以路径穿越、
-    读取目录外的文件、跟随符号链接都做不到；读不到就统一返回同一个错误，不透露目录外的任何信息。
+    清单在打开时从该目录扫出来。绝对路径、盘符、UNC、`..`、目录外的符号链接都读不到，
+    统一返回同一个错误，不透露目录外的任何信息。
     """
 
-    def __init__(self, repo, revision: str):
-        self._repo = repo
-        self._tree = repo.list_tree(revision)
+    def __init__(self, root):
+        self._root = root
+        self._tree = set(iter_files(root))
 
     @property
     def paths(self) -> frozenset[str]:
@@ -58,12 +58,10 @@ class KnowledgeBase:
 
     def read_file(self, path: object, offset: int = 0) -> dict:
         normalized = normalize_path(path)
-        sha = self._tree.get(normalized) if normalized else None
-        if sha is None:
+        if not normalized or normalized not in self._tree:
             return {"error": NOT_FOUND}
-        try:
-            data = self._repo.read_blob(sha)
-        except GitError:
+        data = read_bytes(self._root, normalized)
+        if data is None:
             return {"error": NOT_FOUND}
         try:
             text = data.decode("utf-8-sig")

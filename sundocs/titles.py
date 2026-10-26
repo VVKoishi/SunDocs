@@ -13,6 +13,7 @@ from sundocs.docset import DOC_SUFFIXES
 log = logging.getLogger("sundocs.titles")
 
 _FRONTMATTER = re.compile(r"\A(?P<bom>\ufeff?)---[ \t]*(?P<nl>\r?\n)(?P<body>.*?)(?:\r?\n)---[ \t]*(?:\r?\n|\Z)", re.S)
+_ATX_HEADING = re.compile(r"^#{1,6}[ \t]+(?P<text>.+?)[ \t]*#*[ \t]*$")
 
 
 def _stem(path: str) -> str:
@@ -47,6 +48,50 @@ def _with_title(text: str, stem: str) -> str | None:
         return None
     insert_at = match.start("body")
     return f"{text[:insert_at]}{title}{match.group('nl')}{text[insert_at:]}"
+
+
+def _without_duplicate_heading(text: str, stem: str) -> str | None:
+    """正文第一行标题和文件名相同时，返回去掉这一行后的全文；否则返回 None。"""
+    match = _FRONTMATTER.match(text)
+    body_at = match.end() if match else (1 if text.startswith("\ufeff") else 0)
+    body = text[body_at:]
+    lines = body.splitlines(keepends=True)
+    index = 0
+    while index < len(lines) and lines[index].strip() == "":
+        index += 1
+    if index >= len(lines):
+        return None
+    heading = _ATX_HEADING.fullmatch(lines[index].rstrip("\r\n"))
+    if heading is None or heading.group("text").strip() != stem:
+        return None
+    del lines[index]
+    if index < len(lines) and lines[index].strip() == "":
+        del lines[index]
+    return text[:body_at] + "".join(lines)
+
+
+def hide_duplicate_headings(publish_dir: Path, doc_paths: Iterable[str]) -> int:
+    """文件名和正文第一行标题一样时，从发布副本里去掉这一行。
+
+    页头已经显示文件名，正文里再留一句相同的标题会在页面上叠成两行。只改发布目录。
+    """
+    changed = 0
+    for rel in doc_paths:
+        path = Path(publish_dir) / rel
+        try:
+            text = path.read_bytes().decode("utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        updated = _without_duplicate_heading(text, _stem(rel))
+        if updated is None or updated == text:
+            continue
+        try:
+            path.write_bytes(updated.encode("utf-8"))
+        except OSError as exc:
+            log.warning("无法去掉 %s 的重复标题：%s", rel, exc)
+            continue
+        changed += 1
+    return changed
 
 
 def ensure_titles(publish_dir: Path, doc_paths: Iterable[str]) -> int:

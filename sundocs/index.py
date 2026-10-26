@@ -52,6 +52,7 @@ class SearchHit:
     title: str
     heading: str
     text: str
+    score: float | None = None  # 查询和该片段向量的余弦相关度；没有向量时为空
 
 
 @dataclass
@@ -200,14 +201,14 @@ class Index:
         return [chunk_id for _, chunk_id in scored[:count]]
 
     @staticmethod
-    def _vector(ids: list[int], matrix: np.ndarray, query_vector: np.ndarray, count: int) -> list[int]:
+    def _vector(ids: list[int], matrix: np.ndarray, query_vector: np.ndarray, count: int) -> tuple[list[int], dict[int, float]]:
         norm = np.linalg.norm(query_vector)
         scores = matrix @ (query_vector / norm if norm else query_vector)
         order = np.argsort(-scores, kind="stable")[:count]
-        return [ids[i] for i in order]
+        return [ids[int(i)] for i in order], {cid: float(scores[i]) for i, cid in enumerate(ids)}
 
     def search(self, query: str, limit: int = 8, keyword_only: bool = False) -> SearchResult:
-        """keyword_only 用于逐字触发的搜索框：不调用远端向量与重排接口。"""
+        """keyword_only 时不调用远端向量与重排，只在已有关键词上排序。"""
         limit = max(1, min(int(limit), 50))
         count = max(CANDIDATES, limit)
         hits, ids, matrix = self._snapshot()
@@ -215,6 +216,7 @@ class Index:
         rankings = [self._keyword(hits, query, count)]
         mode = "keyword"
         warnings: list[str] = []
+        vector_scores: dict[int, float] = {}
         use_vectors = bool(self._embedding_model) and not keyword_only
         if use_vectors and matrix is None:
             warnings.append("向量索引尚未建立，本次只用关键词检索")
@@ -226,10 +228,15 @@ class Index:
             else:
                 if vector.shape[0] == matrix.shape[1]:
                     mode = "hybrid"
-                    rankings.append(self._vector(ids, matrix, vector, count))
+                    ranking, vector_scores = self._vector(ids, matrix, vector, count)
+                    rankings.append(ranking)
                 else:
                     warnings.append("查询向量维度与索引不一致，已退回关键词检索")
-        candidates = [by_id[chunk_id] for chunk_id in _rrf(rankings)[:count]]
+        candidates = []
+        for chunk_id in _rrf(rankings)[:count]:
+            hit = by_id[chunk_id]
+            score = vector_scores.get(chunk_id)
+            candidates.append(hit if score is None else SearchHit(hit.chunk_id, hit.path, hit.title, hit.heading, hit.text, round(score, 4)))
         reranked = False
         if candidates and self._rerank_model and not keyword_only:
             documents = [f"{hit.title}\n{hit.heading}\n{hit.text}" for hit in candidates]

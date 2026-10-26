@@ -1,7 +1,7 @@
 import json
 
 from sundocs.branding import FAVICON_NAME, SITE_NAME, apply_branding
-from sundocs.titles import ensure_titles
+from sundocs.titles import ensure_titles, hide_duplicate_headings
 
 
 def put(root, rel, text, newline=None):
@@ -50,6 +50,22 @@ def test_broken_frontmatter_and_missing_files_are_skipped(tmp_path):
     before = a.read_bytes()
     assert ensure_titles(tmp_path, ["a.md", "nope.md"]) == 0
     assert a.read_bytes() == before
+
+
+def test_matching_first_heading_is_hidden_from_the_published_page(tmp_path):
+    page = put(tmp_path, "背包道具/背包道具容器转移规则.md", "# 背包道具容器转移规则\n\n## 1. 道具类别总表\n")
+    ensure_titles(tmp_path, ["背包道具/背包道具容器转移规则.md"])
+    assert hide_duplicate_headings(tmp_path, ["背包道具/背包道具容器转移规则.md"]) == 1
+    text = page.read_text(encoding="utf-8")
+    assert text == '---\ntitle: "背包道具容器转移规则"\n---\n\n## 1. 道具类别总表\n'
+    assert hide_duplicate_headings(tmp_path, ["背包道具/背包道具容器转移规则.md"]) == 0
+
+
+def test_different_first_heading_stays(tmp_path):
+    page = put(tmp_path, "notes.md", "# 另一标题\n\n正文\n")
+    ensure_titles(tmp_path, ["notes.md"])
+    assert hide_duplicate_headings(tmp_path, ["notes.md"]) == 0
+    assert "# 另一标题" in page.read_text(encoding="utf-8")
 
 
 def test_special_characters_in_file_names_stay_valid_yaml(tmp_path):

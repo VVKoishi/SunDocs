@@ -29,6 +29,11 @@ def test_resolve_site_path():
     assert docs.resolve_site_path("/../secret") is None
     assert docs.resolve_site_path("/missing") is None
     assert docs.resolve_site_path("/snippets/note") is None
+    encoded = "/%E8%83%8C%E5%8C%85%E9%81%93%E5%85%B7%E5%AE%B9%E5%99%A8%E8%BD%AC%E7%A7%BB%E8%A7%84%E5%88%99"
+    chinese = DocSet({"背包道具容器转移规则.md": "s9"})
+    assert chinese.resolve_site_path(encoded) == "背包道具容器转移规则.md"
+    assert chinese.resolve_site_path("/背包道具容器转移规则") == "背包道具容器转移规则.md"
+    assert docs.resolve_site_path("/%2e%2e/secret") is None
 
 
 def test_get_normalizes_separators():
