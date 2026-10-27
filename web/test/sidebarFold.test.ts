@@ -103,6 +103,23 @@ it("侧栏被重新渲染后自动重新应用", async () => {
   off();
 });
 
+it("反斜杠链接也能标出当前文档", () => {
+  history.replaceState(null, "", "/docs/%E8%83%8C%E5%8C%85%E9%81%93%E5%85%B7/%E8%A7%84%E5%88%99");
+  document.body.innerHTML =
+    '<div id="sidebar-content"><ul class="sidebar-group">' +
+    '<li><a class="text-gray-700 hover:text-gray-900" href="/docs\\背包道具\\规则">规则</a></li>' +
+    '<li><a class="text-gray-700" href="/docs/其他">其他</a></li>' +
+    "</ul></div>";
+  applyFold();
+  const current = document.querySelector<HTMLAnchorElement>("#sidebar-content a")!;
+  expect(current.getAttribute("href")).toBe("/docs/背包道具/规则");
+  expect(current.getAttribute("aria-current")).toBe("page");
+  expect(current.classList.contains("bg-primary/10")).toBe(true);
+  expect(current.classList.contains("text-gray-700")).toBe(false);
+  expect(current.closest("li")?.hasAttribute("data-active")).toBe(true);
+  expect(document.querySelectorAll("[data-active]")).toHaveLength(1);
+});
+
 it("不在侧栏里的同名元素不受影响", () => {
   document.body.insertAdjacentHTML("beforeend", '<div class="sidebar-group-header"><span>外面</span></div><ul class="sidebar-group"></ul>');
   applyFold();

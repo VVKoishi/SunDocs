@@ -105,6 +105,10 @@ export const SearchModal: FC = () => {
   const [answerOpen, setAnswerOpen] = useState(false);
   const [recent, setRecent] = useState<string[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
+  const shownRef = useRef<SearchHit[]>([]);
+  const activeRef = useRef(0);
+  shownRef.current = onePerDocument(hits);
+  activeRef.current = active;
 
   useEffect(() => {
     if (!open) return;
@@ -112,10 +116,33 @@ export const SearchModal: FC = () => {
     setRecent(readRecent());
     const frame = window.requestAnimationFrame(() => inputRef.current?.focus());
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.isComposing || event.key === "Process") return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        searchModal.close();
+        return;
+      }
+      const list = shownRef.current;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        if (!list.length) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setActive((index) => {
+          const current = Math.min(index, list.length - 1);
+          return event.key === "ArrowDown" ? Math.min(list.length - 1, current + 1) : Math.max(0, current - 1);
+        });
+        return;
+      }
+      if (event.key !== "Enter" || !list.length) return;
+      const target = event.composedPath()[0];
+      if (target instanceof HTMLButtonElement || target instanceof HTMLAnchorElement) return;
       event.preventDefault();
       event.stopPropagation();
+      const hit = list[Math.min(activeRef.current, list.length - 1)];
       searchModal.close();
+      const leaf = hit.heading ? leafHeading(hit.heading) : "";
+      window.setTimeout(() => navigateInSite(hit.url, undefined, leaf || undefined), 50);
     };
     window.addEventListener("keydown", onKey, true);
     return () => {
@@ -207,6 +234,11 @@ export const SearchModal: FC = () => {
     };
   }, [query]);
 
+  useEffect(() => {
+    const button = inputRef.current?.closest(".sun-search-panel")?.querySelectorAll<HTMLButtonElement>(".sun-search-hits button")[active];
+    button?.scrollIntoView?.({ block: "nearest" });
+  }, [active, hits]);
+
   if (!open) return null;
   const shownHits = onePerDocument(hits);
   const linkColor = mintlifyPrimary();
@@ -224,18 +256,6 @@ function openInDoc(url: string, heading?: string) {
         role="dialog"
         aria-label="搜索"
         onMouseDown={(event) => event.stopPropagation()}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowDown") {
-            event.preventDefault();
-            setActive((index) => Math.min(shownHits.length - 1, index + 1));
-          } else if (event.key === "ArrowUp") {
-            event.preventDefault();
-            setActive((index) => Math.max(0, index - 1));
-          } else if (event.key === "Enter" && shownHits[active]) {
-            event.preventDefault();
-            openInDoc(shownHits[active].url, shownHits[active].heading);
-          }
-        }}
       >
         <div className="sun-search-bar">
           <input
@@ -308,6 +328,7 @@ function openInDoc(url: string, heading?: string) {
                 <li key={hit.path}>
                   <button type="button" className={index === active ? "is-active" : ""} onMouseEnter={() => setActive(index)} onClick={() => openInDoc(hit.url, hit.heading)}>
                     <strong dangerouslySetInnerHTML={{ __html: highlight(resultTitle(hit.path), query) }} />
+                    {hit.heading ? <span className="sun-search-anchor" dangerouslySetInnerHTML={{ __html: highlight(hit.heading, query) }} /> : null}
                     <p dangerouslySetInnerHTML={{ __html: highlight(hit.snippet, query) }} />
                   </button>
                 </li>

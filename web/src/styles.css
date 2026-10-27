@@ -365,6 +365,14 @@
   font-weight: 650;
 }
 
+.sun-search-hits .sun-search-anchor {
+  display: block;
+  margin-top: 2px;
+  color: #57534e;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
 .sun-search-hits p {
   display: -webkit-box;
   margin: 2px 0 0;
