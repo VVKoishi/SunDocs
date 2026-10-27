@@ -34,6 +34,7 @@ def test_defaults_and_fallbacks(tmp_path):
     assert s.feishu_enabled is False
     assert s.feishu_base_url == "https://open.feishu.cn"
     assert s.chat_configured and s.embedding_configured
+    assert s.llm_search_reasoning == "off" and s.llm_assistant_reasoning == "high"
     assert s.data_dir == tmp_path.resolve() / "data"
     assert s.publish_dir == s.data_dir / "publish"
     assert s.state_file == s.data_dir / "state.json"

@@ -93,3 +93,35 @@
 .nav-tabs-item[data-sun-menu][data-sun-open]::after {
   transform: rotate(180deg);
 }
+
+/* 正文表格铺满页面宽度，列按内容分配，格内换行。Mintlify 默认每个单元格至少 150px，列一多就把后面的列挤出可视区域。 */
+.mdx-content table {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  table-layout: auto !important;
+}
+
+.mdx-content th,
+.mdx-content td {
+  min-width: 0 !important;
+  width: auto !important;
+  white-space: normal !important;
+  overflow-wrap: break-word;
+  font-size: 14px;
+  line-height: 1.5;
+  vertical-align: top;
+}
+
+.mdx-content td code,
+.mdx-content th code {
+  overflow-wrap: anywhere;
+  font-size: 0.92em;
+}
+
+.mdx-content div:has(> table),
+.mdx-content div:has(table) {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+}

@@ -131,7 +131,8 @@ def build_tabs(
             continue
         name = alias or (parts[-1] if parts else root_name)
         # 页面和文件夹放在同一个 pages 里：文件夹成为可折叠的分组，直接放在标签页文件夹里的页面不再套一层同名分组
-        tabs.append({"tab": name, "pages": _prefix_tree(_items("/".join(parts), root), path_prefix)})
+        pages = _prefix_tree(_items("/".join(parts), root), path_prefix)
+        tabs.append({"tab": name, "pages": pages})
     return tabs, warnings
 
 

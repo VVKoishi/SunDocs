@@ -61,8 +61,8 @@ class RecordingIndex:
         self.error = error
         self.calls = []
 
-    def search(self, query, limit=8, keyword_only=False):
-        self.calls.append((query, limit))
+    def search(self, query, limit=8, keyword_only=False, per_document=None):
+        self.calls.append((query, limit, per_document))
         self.keyword_only = keyword_only
         if self.error:
             raise self.error
@@ -72,11 +72,11 @@ class RecordingIndex:
 def test_search_payload_clamps_limit_and_truncates_snippet():
     index = RecordingIndex([SearchHit(1, "guides/index.mdx", "指南", "安装 > Windows", "a  b\n" + "字" * 300)])
     payload = search_payload(index, " 安装 ", 999)
-    assert index.calls == [("安装", 50)]
+    assert index.calls == [("安装", 50, 2)]
     hit = payload["hits"][0]
     assert hit == {
         "path": "guides/index.mdx",
-        "url": "/guides",
+        "url": site_url("guides/index.mdx"),
         "title": "指南",
         "heading": "安装 > Windows",
         "snippet": hit["snippet"],
@@ -87,7 +87,7 @@ def test_search_payload_clamps_limit_and_truncates_snippet():
     assert hit["score"] is None
     assert payload["mode"] == "keyword" and payload["warning"] is None
     search_payload(index, "x", 0)
-    assert index.calls[-1] == ("x", 1)
+    assert index.calls[-1] == ("x", 1, 2)
 
 
 def test_search_payload_uses_vectors_when_present_and_caps_query_length():
@@ -212,7 +212,7 @@ def test_model_reads_a_file_then_answers_and_the_file_becomes_a_source(docs_repo
     assert kinds[0] == "sources" and "tool" in kinds and kinds[-1] == "done"
     sources_events = [d for e, d in events if e == "sources"]
     assert sources_events[-1]["sources"][0]["path"] == "guides/start.md"
-    assert sources_events[-1]["sources"][0]["url"] == "/guides/start"
+    assert sources_events[-1]["sources"][0]["url"] == site_url("guides/start.md")
     second_round = chat.event_calls[1]["messages"]
     tool_message = [m for m in second_round if m["role"] == "tool"][0]
     assert tool_message["tool_call_id"] == "c1" and "安装步骤" in tool_message["content"]

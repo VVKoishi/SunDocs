@@ -71,7 +71,7 @@ const App: FC<{ portal: HTMLElement }> = ({ portal }) => {
           <Fab />
           <SelectionButton onAsk={(quote) => openChat({ quote })} />
           <TabMenu />
-          <SearchModal onAskAi={(prompt) => openChat({ prompt })} />
+          <SearchModal />
         </TooltipProvider>
       </AssistantRuntimeProvider>
     </PortalContainerContext.Provider>

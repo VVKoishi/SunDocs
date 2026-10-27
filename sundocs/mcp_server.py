@@ -30,7 +30,7 @@ def list_docs(store, root, prefix: str = "", limit: int = 200) -> dict:
 
 
 def search_docs(index, query: str, limit: int) -> dict:
-    result = index.search(query, limit)
+    result = index.search(query, limit, per_document=2)
     payload: dict = {
         "mode": result.mode,
         "results": [

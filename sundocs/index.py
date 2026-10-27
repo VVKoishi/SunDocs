@@ -55,6 +55,25 @@ class SearchHit:
     score: float | None = None  # 查询和该片段向量的余弦相关度；没有向量时为空
 
 
+def _diverse(candidates: list[SearchHit], limit: int, per_document: int | None) -> list[SearchHit]:
+    """同一篇文档只留前几条，同一小节只留最靠前的一条。"""
+    if not per_document or per_document < 1:
+        return candidates[:limit]
+    picked: list[SearchHit] = []
+    counts: dict[str, int] = {}
+    seen: set[tuple[str, str]] = set()
+    for hit in candidates:
+        key = (hit.path, hit.heading)
+        if key in seen or counts.get(hit.path, 0) >= per_document:
+            continue
+        picked.append(hit)
+        seen.add(key)
+        counts[hit.path] = counts.get(hit.path, 0) + 1
+        if len(picked) >= limit:
+            break
+    return picked
+
+
 @dataclass
 class SearchResult:
     hits: list[SearchHit]
@@ -207,7 +226,7 @@ class Index:
         order = np.argsort(-scores, kind="stable")[:count]
         return [ids[int(i)] for i in order], {cid: float(scores[i]) for i, cid in enumerate(ids)}
 
-    def search(self, query: str, limit: int = 8, keyword_only: bool = False) -> SearchResult:
+    def search(self, query: str, limit: int = 8, keyword_only: bool = False, per_document: int | None = None) -> SearchResult:
         """keyword_only 时不调用远端向量与重排，只在已有关键词上排序。"""
         limit = max(1, min(int(limit), 50))
         count = max(CANDIDATES, limit)
@@ -249,7 +268,7 @@ class Index:
                 rest = [i for i in range(len(candidates)) if i not in set(picked)]
                 candidates = [candidates[i] for i in picked + rest]
                 reranked = True
-        return SearchResult(candidates[:limit], mode, reranked, "；".join(warnings) or None)
+        return SearchResult(_diverse(candidates, limit, per_document), mode, reranked, "；".join(warnings) or None)
 
     def list_documents(self, query: str = "", limit: int = 50) -> list[dict]:
         """已索引的文档（路径、标题），按路径排序；query 按空格拆成多个词，每个词都要出现在标题或路径里。"""

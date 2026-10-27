@@ -108,9 +108,9 @@ class FakeChat:
         if self.error:
             raise self.error
 
-    def chat_events(self, model: str, messages: list[dict], tools: list[dict] | None = None):
+    def chat_events(self, model: str, messages: list[dict], tools: list[dict] | None = None, reasoning: str | None = None):
         """按脚本逐轮返回事件：rounds 的每一项是 [("text", 片段) | ("tool_calls", [...])]；用完后只返回 pieces 的文本。"""
-        self.event_calls.append({"model": model, "messages": [dict(m) for m in messages], "tools": tools})
+        self.event_calls.append({"model": model, "messages": [dict(m) for m in messages], "tools": tools, "reasoning": reasoning})
         rounds = getattr(self, "rounds", None)
         if rounds:
             yield from rounds.pop(0)

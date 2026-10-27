@@ -4,6 +4,7 @@ from fakes import FakeChat
 from helpers import make_settings
 from starlette.testclient import TestClient
 
+from sundocs.chat import site_url
 from sundocs.docset import DocSet
 from sundocs.filesource import FileSource
 from sundocs.index import Index
@@ -140,7 +141,7 @@ def test_chat_streams_sources_then_deltas(tmp_path, docs_repo):
     usage = [data for name, data in got if name == "usage"][0]
     assert usage["model"] == "chat" and isinstance(usage["seconds"], float)
     first = got[0][1]["sources"][0]
-    assert first == {"n": 1, "title": "start", "heading": "Start", "path": "guides/start.md", "url": "/guides/start"}
+    assert first == {"n": 1, "title": "start", "heading": "Start", "path": "guides/start.md", "url": site_url("guides/start.md")}
     assert [data["text"] for name, data in got if name == "delta"] == ["好的", "[1]"]
     call = chat.event_calls[0]
     assert call["model"] == "chat" and call["messages"][0]["role"] == "system"
@@ -151,9 +152,9 @@ def test_chat_quote_reaches_prompt_but_not_retrieval(tmp_path, docs_repo, monkey
     queries = []
     original = Index.search
 
-    def recording(self, query, limit=8):
+    def recording(self, query, limit=8, **kwargs):
         queries.append(query)
-        return original(self, query, limit)
+        return original(self, query, limit, **kwargs)
 
     monkeypatch.setattr(Index, "search", recording)
     chat = FakeChat(["好"])
@@ -170,7 +171,7 @@ def test_chat_quote_reaches_prompt_but_not_retrieval(tmp_path, docs_repo, monkey
 def test_search_returns_site_urls(tmp_path, docs_repo):
     client, _, _ = make_client(tmp_path, docs_repo)
     body = client.get("/sun/search", params={"q": "安装"}).json()
-    assert body["hits"][0]["url"] == "/guides/start"
+    assert body["hits"][0]["url"] == site_url("guides/start.md")
     assert body["hits"][0]["title"] == "start"
     assert set(body["hits"][0]) == {"path", "url", "title", "heading", "snippet", "score"}
     assert client.get("/sun/search", params={"q": "安装", "limit": "abc"}).status_code == 200
@@ -278,8 +279,8 @@ def test_docs_endpoint_lists_and_filters_documents_with_site_urls(tmp_path, docs
         limited = client.get("/sun/docs", params={"limit": "1"}).json()["docs"]
         bad_limit = client.get("/sun/docs", params={"limit": "x"}).status_code
     assert [d["path"] for d in everything] == ["guides/start.md", "index.mdx"]
-    assert everything[0] == {"path": "guides/start.md", "title": "start", "url": "/guides/start"}
-    assert [d["url"] for d in filtered] == ["/guides/start"]
+    assert everything[0] == {"path": "guides/start.md", "title": "start", "url": site_url("guides/start.md")}
+    assert [d["url"] for d in filtered] == [site_url("guides/start.md")]
     assert len(limited) == 1 and bad_limit == 200
 
 
@@ -320,7 +321,7 @@ def test_library_prefix_serves_new_urls_and_rejects_old_ones(tmp_path, docs_repo
         assert client.get("/sun/source", params={"path": "/Team_Docs/guides/start"}).status_code == 200
         assert client.get("/sun/source", params={"path": "/guides/start"}).status_code == 404
         hit = client.get("/sun/search", params={"q": "安装"}).json()["hits"][0]
-    assert hit["path"] == "Team_Docs/guides/start.md" and hit["url"] == "/Team_Docs/guides/start"
+    assert hit["path"] == "Team_Docs/guides/start.md" and hit["url"] == site_url("Team_Docs/guides/start.md")
     kb = KnowledgeBase(settings.snapshot_dir)
     assert [item["path"] for item in kb.list_files()["files"] if item["path"].endswith(".md")] == ["Team_Docs/guides/start.md"]
     assert "安装步骤" in kb.read_file("Team_Docs/guides/start.md")["content"]

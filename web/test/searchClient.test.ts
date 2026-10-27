@@ -24,9 +24,9 @@ it("toAlgoliaHits 把章节和正文片段分成两行", () => {
   expect(hit.objectID).toBe("guides/start#0");
   expect(hit.url).toBe("/guides/start#windows");
   expect(hit.type).toBe("lvl1");
-  expect(hit.hierarchy).toMatchObject({ lvl0: "快速开始", lvl1: "安装 / Windows", lvl2: null });
+  expect(hit.hierarchy).toMatchObject({ lvl0: "快速开始", lvl1: "Windows", lvl2: null });
   expect(hit.content).toContain("运行安装包");
-  expect(hit.content).toContain("快速开始");
+  expect(hit.content).not.toContain("快速开始");
   expect(hit._snippetResult.content.value).toContain("运行安装包");
   expect(top.objectID).toBe("index#1");
   expect(top.type).toBe("lvl1");
@@ -40,8 +40,8 @@ it("toAlgoliaHits 转义会被 DocSearch 当作 HTML 渲染的字段", () => {
     mode: "keyword",
     warning: null,
   });
-  expect(hit.content).toBe("Array&lt;T&gt;<br>x &lt; y &amp; &quot;z&quot;");
-  expect(hit._snippetResult.content.value).toBe("Array&lt;T&gt;<br>x &lt; y &amp; &quot;z&quot;");
+  expect(hit.content).toBe("x &lt; y &amp; &quot;z&quot;");
+  expect(hit._snippetResult.content.value).toBe("x &lt; y &amp; &quot;z&quot;");
   expect(hit.hierarchy.lvl1).toBe("&lt;img src=x onerror=1&gt;");
   expect(hit._snippetResult.hierarchy.lvl1.value).toBe("&lt;img src=x onerror=1&gt;");
   expect(hit._highlightResult.hierarchy.lvl0.value).toBe("Array&lt;T&gt;");
@@ -58,7 +58,8 @@ it("高亮搜索词并附上向量相关度", () => {
   );
   expect(hit._snippetResult.content.value).toContain("<mark>心愿</mark>栏收纳<mark>心愿</mark>");
   expect(hit._snippetResult.content.value).toContain("相关度 100%");
-  expect(hit._snippetResult.content.value).toContain("规则");
+  expect(hit.hierarchy.lvl1).toBe("落点");
+  expect(hit._snippetResult.content.value).not.toContain("规则");
 });
 
 it("search 编码中文和特殊字符", async () => {

@@ -117,7 +117,9 @@
 
 .sun-root .DocSearch-Hit,
 .sun-root .DocSearch-Hit a,
+.sun-root .DocSearch-Hit-Container,
 .sun-root .DocSearch-Hit--AskAI {
+  height: auto;
   border-radius: 12px;
 }
 
@@ -126,6 +128,7 @@
 }
 
 .sun-root .DocSearch-Hit-content-wrapper {
+  height: auto;
   white-space: normal;
   line-height: 1.45;
 }
@@ -134,7 +137,8 @@
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
+  max-height: none;
   white-space: normal;
   line-height: 1.45;
   font-size: 0.8em;
@@ -145,6 +149,247 @@
   color: inherit;
   border-radius: 3px;
   padding: 0 0.15em;
+}
+
+.sun-search-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  justify-content: center;
+  padding: 12vh 16px 16px;
+  background: rgb(15 23 20 / 45%);
+}
+
+.sun-search-panel {
+  display: flex;
+  width: min(720px, 100%);
+  max-height: min(640px, 76vh);
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgb(238 242 240);
+  border-radius: 16px;
+  background: #fff;
+  color: #1c1917;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-size: 14px;
+  box-shadow: 0 24px 48px rgb(15 23 20 / 16%);
+}
+
+.sun-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid #eef2f0;
+  padding: 12px 14px;
+}
+
+.sun-search-input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  outline: none;
+}
+
+.sun-search-clear {
+  border: 0;
+  background: transparent;
+  color: #16a34a;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sun-search-body {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 8px 12px 12px;
+}
+
+.sun-search-recent h3 {
+  margin: 8px 4px;
+  color: #78716c;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sun-search-recent button {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 8px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sun-search-recent button:hover {
+  background: #f4f7f5;
+}
+
+.sun-search-ai {
+  margin-bottom: 8px;
+  border-radius: 12px;
+  background: #f7faf8;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.sun-search-ai-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sun-search-ai-label {
+  color: #78716c;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.sun-search-fold {
+  position: relative;
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+}
+
+.sun-search-ai.is-collapsed .sun-search-ai-body {
+  max-height: 6.4em;
+  overflow: hidden;
+}
+
+.sun-search-ai.is-collapsed .sun-search-fold {
+  margin-top: -1.7em;
+  background: linear-gradient(to bottom, rgb(247 250 248 / 0%), #f7faf8 55%);
+  padding-top: 1.8em;
+}
+
+.sun-search-pending {
+  margin: 4px 0;
+  color: #57534e;
+}
+
+.sun-search-answer {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.sun-search-caret {
+  display: inline-block;
+  width: 1px;
+  height: 1em;
+  margin-left: 1px;
+  background: #16a34a;
+  vertical-align: text-bottom;
+}
+
+.sun-search-cite {
+  margin: 0 1px;
+  border: 0;
+  border-radius: 4px;
+  background: rgb(22 163 74 / 14%);
+  padding: 0 0.35em;
+  color: #15803d;
+  font-size: 0.75em;
+  font-weight: 700;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.sun-search-refs {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sun-search-refs button {
+  border: 0;
+  background: transparent;
+  padding: 1px 0;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+}
+
+.sun-search-refs button:hover {
+  text-decoration: underline;
+}
+
+.sun-search-hits {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sun-search-hits button {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  padding: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sun-search-hits button.is-active,
+.sun-search-hits button:hover {
+  background: #f4f7f5;
+}
+
+.sun-search-hits strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.sun-search-hits p {
+  display: -webkit-box;
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: #78716c;
+  font-size: 12px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.45;
+}
+
+.sun-search-hits mark,
+.sun-search-answer mark {
+  border-radius: 3px;
+  background: rgb(22 163 74 / 18%);
+  color: inherit;
+}
+
+.sun-search-footer {
+  display: flex;
+  gap: 16px;
+  border-top: 1px solid #eef2f0;
+  padding: 8px 14px;
+  color: #a8a29e;
+  font-size: 12px;
 }
 
 .sun-root {

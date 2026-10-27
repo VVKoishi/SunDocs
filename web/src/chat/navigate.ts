@@ -14,6 +14,24 @@ function defaultAssign(path: string) {
   location.assign(path);
 }
 
+function decodePath(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
+function samePath(a: string, b: string): boolean {
+  return decodePath(a) === decodePath(b);
+}
+
+function visibleHeadingText(el: HTMLElement): string {
+  const copy = el.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll("a, button, svg").forEach((node) => node.remove());
+  return normalize(copy.textContent ?? "");
+}
+
 function normalize(text: string): string {
   return text
     .replace(/[\u200b-\u200d\ufeff]/g, "") // Mintlify 在标题前放了零宽空格（用来承载锚点图标）
@@ -27,14 +45,21 @@ function normalize(text: string): string {
 function findHeading(heading: string): HTMLElement | null {
   const wanted = normalize(heading);
   if (!wanted) return null;
-  const root = document.getElementById("content-area") ?? document.querySelector("main");
-  if (!root) return null;
+  const root = document.getElementById("content-area") ?? document.querySelector("main") ?? document.body;
   const candidates = [...root.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6")].filter((el) => !isInsideSunDocs(el));
-  const texts = candidates.map((el) => normalize(el.textContent ?? ""));
+  const texts = candidates.map(visibleHeadingText);
   const exact = texts.indexOf(wanted);
   if (exact >= 0) return candidates[exact];
-  const loose = texts.findIndex((text) => text.startsWith(wanted) || wanted.startsWith(text));
-  return loose >= 0 && texts[loose] ? candidates[loose] : null;
+  let best = -1;
+  let bestLen = Infinity;
+  texts.forEach((text, index) => {
+    if (!text || (!text.includes(wanted) && !wanted.includes(text))) return;
+    if (text.length < bestLen) {
+      best = index;
+      bestLen = text.length;
+    }
+  });
+  return best >= 0 ? candidates[best] : null;
 }
 
 /** 来源片段对应的块：标题加上它下面、下一个标题之前的内容。 */
@@ -78,7 +103,7 @@ export function scrollToHeading(
   const attempt = () => {
     if (!isCurrent()) return; // 已经被后一次点击取代，不再动页面
     // 换页时先等地址变到目标页，避免在旧页面上误匹配同名标题
-    const el = onPath && location.pathname !== onPath ? null : findHeading(heading);
+    const el = onPath && !samePath(location.pathname, onPath) ? null : findHeading(heading);
     if (el) {
       el.scrollIntoView({ behavior: "smooth", block: "start" });
       highlightSection(el);
@@ -121,8 +146,10 @@ export function navigateInSite(url: string, assign: (path: string) => void = def
   const token = ++navToken;
   const isCurrent = () => token === navToken;
   const startPath = location.pathname;
+  const samePage = samePath(target.pathname, location.pathname);
   const path = target.pathname + target.search + target.hash;
-  if (target.pathname === location.pathname) {
+  const routePath = decodePath(target.pathname) + target.search;
+  if (samePage) {
     if (heading) scrollToHeading(heading, HEADING_TIMEOUT_MS, undefined, isCurrent);
     else if (target.hash) location.hash = target.hash;
     return;
@@ -134,11 +161,12 @@ export function navigateInSite(url: string, assign: (path: string) => void = def
     if (isCurrent() && location.pathname === startPath) assign(withHeading(path, heading));
   };
   const router = (window as { next?: { router?: NextRouter } }).next?.router;
-  const link = [...document.querySelectorAll<HTMLAnchorElement>("a[href]")].find(
-    (a) => !isInsideSunDocs(a) && a.getAttribute("href") === target.pathname,
-  );
+  const link = [...document.querySelectorAll<HTMLAnchorElement>("a[href]")].find((a) => {
+    const href = a.getAttribute("href")?.split(/[?#]/)[0] ?? "";
+    return !isInsideSunDocs(a) && (href === target.pathname || samePath(href, target.pathname));
+  });
   if (typeof router?.push === "function") {
-    router.push(target.pathname + target.search);
+    router.push(routePath);
   } else if (link) {
     link.click();
   } else {

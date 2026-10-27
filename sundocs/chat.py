@@ -67,7 +67,7 @@ MAX_SEARCH_QUERY = 200
 
 
 def site_url(path: str) -> str:
-    stem = path.rsplit(".", 1)[0]
+    stem = path.replace("\\", "/").rsplit(".", 1)[0]
     if stem == "index":
         return "/"
     if stem.endswith("/index"):
@@ -79,7 +79,7 @@ def collect_hits(
     index, question: str, page_path: str | None, ref_paths: list[str] | tuple[str, ...] = ()
 ) -> tuple[list[SearchHit], str | None]:
     """资料的顺序：用户特意引用的文档 → 当前页面 → 检索结果；按片段去重。"""
-    result = index.search(question, RETRIEVE)
+    result = index.search(question, RETRIEVE, per_document=2)
     hits: list[SearchHit] = []
     for path in list(dict.fromkeys(ref_paths))[:MAX_REFS]:
         hits.extend(index.page_chunks(path, REF_CHUNKS))
@@ -101,7 +101,7 @@ def _label(hit: SearchHit) -> str:
 
 def _snippet(text: str, query: str, limit: int = SNIPPET_CHARS) -> str:
     """取包含搜索词的一段，比整段截头更能看出命中在哪里。"""
-    flat = " ".join(text.split())
+    flat = " ".join(re.sub(r"\|+|-{3,}", " ", text).split())
     if len(flat) <= limit:
         return flat
     lower = flat.casefold()
@@ -162,7 +162,7 @@ def search_payload(index, query: str, limit: int = SEARCH_LIMIT) -> dict:
     query = query.strip()[:MAX_SEARCH_QUERY]
     if not query:
         return {"hits": [], "mode": "keyword", "warning": None}
-    result = index.search(query, max(1, min(int(limit), 50)))
+    result = index.search(query, max(1, min(int(limit), 50)), per_document=2)
     hits = [
         {
             "path": hit.path,
@@ -272,6 +272,7 @@ def answer_stream(
     started: float | None = None,
     clock=time.monotonic,
     ref_titles: list[str] | None = None,
+    reasoning: str = "high",
 ) -> Iterator[str]:
     """流式回答。files 给出时，模型可用只读的 list_files / read_file 浏览知识库；结束前给出 usage（模型、token、耗时）。"""
     started = clock() if started is None else started
@@ -286,7 +287,7 @@ def answer_stream(
         for round_no in range(MAX_TOOL_ROUNDS + 1):
             use_tools = files is not None and round_no < MAX_TOOL_ROUNDS  # 最后一轮不给工具，逼模型直接作答
             calls: list[dict] = []
-            for kind, value in client.chat_events(model, messages, TOOLS if use_tools else None):
+            for kind, value in client.chat_events(model, messages, TOOLS if use_tools else None, reasoning=reasoning):
                 if kind == "text":
                     yield sse("delta", {"text": value})
                 elif kind == "usage":

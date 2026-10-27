@@ -225,8 +225,13 @@ def test_chat_events_without_tools_omits_the_field_and_http_errors_raise():
         seen["body"] = json.loads(request.content)
         return sse_response([json.dumps({"choices": [{"delta": {"content": "好"}}]})])
 
-    assert list(make(handler).chat_events("chat", [], None)) == [("text", "好")]
+    assert list(make(handler).chat_events("chat", [], None, reasoning="off")) == [("text", "好")]
     assert "tools" not in seen["body"]
+    assert seen["body"]["thinking"] == {"type": "disabled"}
+    assert "reasoning_effort" not in seen["body"]
+    seen.clear()
+    list(make(handler).chat_events("chat", [], None, reasoning="high"))
+    assert seen["body"]["thinking"] == {"type": "enabled"} and seen["body"]["reasoning_effort"] == "high"
     with pytest.raises(LLMError, match="500"):
         list(make(lambda r: httpx.Response(500, text="boom")).chat_events("chat", [], None))
 

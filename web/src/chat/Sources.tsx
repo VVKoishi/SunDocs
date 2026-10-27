@@ -27,7 +27,7 @@ export const SourceList: FC<{ sources: SourcePart[] }> = ({ sources }) => {
         >
           <span className="text-muted-foreground">[{source.id}]</span>
           <LinkIcon className="size-3 shrink-0" />
-          <span className="truncate">{source.title ?? source.url}</span>
+          <span className="line-clamp-2">{source.title ?? source.url}</span>
         </a>
       ))}
       {sources.length > SOURCES_COLLAPSED && (

@@ -17,7 +17,7 @@ function messageQuote(message: ThreadMessage): string | undefined {
 }
 
 /** 标题路径里最后一级，就是来源片段所在的小节，跳转后要定位到它。 */
-function leafHeading(path: string): string {
+export function leafHeading(path: string): string {
   return path.split(" > ").pop()?.trim() ?? "";
 }
 

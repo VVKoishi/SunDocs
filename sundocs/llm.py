@@ -10,6 +10,13 @@ class LLMError(RuntimeError):
     pass
 
 
+def thinking_payload(level: str) -> dict[str, Any]:
+    """DeepSeek 兼容的思考等级。off 关闭思考，其余打开并设置 reasoning_effort。"""
+    if level == "off":
+        return {"thinking": {"type": "disabled"}}
+    return {"thinking": {"type": "enabled"}, "reasoning_effort": level}
+
+
 def _is_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
@@ -92,9 +99,13 @@ class LLMClient:
             raise _malformed("chat/completions", body)
         return content
 
-    def chat_events(self, model: str, messages: list[dict], tools: list[dict] | None = None) -> Iterator[tuple[str, Any]]:
+    def chat_events(
+        self, model: str, messages: list[dict], tools: list[dict] | None = None, reasoning: str | None = None
+    ) -> Iterator[tuple[str, Any]]:
         """流式对话，支持工具调用：依次产出 ("text", 片段)，流结束时若模型请求了工具再产出 ("tool_calls", [...])。"""
         payload: dict[str, Any] = {"model": model, "messages": messages, "stream": True, "stream_options": {"include_usage": True}}
+        if reasoning:
+            payload.update(thinking_payload(reasoning))
         if tools:
             payload["tools"] = tools
         pending: dict[int, dict[str, str]] = {}

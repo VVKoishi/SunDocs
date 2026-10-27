@@ -29,3 +29,6 @@ def prepare_publish(publish_dir: Path, doc_paths: Iterable[str], root_name: str,
     rewrite_doc_links(content, paths, path_prefix)
     apply_navigation(publish_dir, paths, root_name, path_prefix)
     apply_branding(publish_dir)
+    stale_map = publish_dir / "sun-urls.js"
+    if stale_map.is_file():
+        stale_map.unlink()

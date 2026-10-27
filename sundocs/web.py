@@ -212,8 +212,20 @@ def create_app(settings, store, index, scheduler, mcp, chat_client=None, supervi
             return (*collect_hits(index, question, page_path, ref_paths), files, ref_titles)
 
         hits, warning, files, ref_titles = await anyio.to_thread.run_sync(prepare)
+        channel = body.get("channel") if isinstance(body.get("channel"), str) else ""
+        reasoning = settings.llm_search_reasoning if channel == "search" else settings.llm_assistant_reasoning
         stream = answer_stream(
-            chat_client, settings.llm_model, question, history, hits, warning, quote, files, started, ref_titles=ref_titles
+            chat_client,
+            settings.llm_model,
+            question,
+            history,
+            hits,
+            warning,
+            quote,
+            files,
+            started,
+            ref_titles=ref_titles,
+            reasoning=reasoning,
         )
         return StreamingResponse(
             stream, media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}

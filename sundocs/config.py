@@ -39,6 +39,19 @@ def _flag(value: str) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
+_REASONING = {"off", "low", "medium", "high"}
+
+
+def _reasoning(value: str, default: str) -> str:
+    cleaned = value.strip().lower() or default
+    if cleaned in {"none", "disabled", "false", "0"}:
+        cleaned = "off"
+    if cleaned not in _REASONING:
+        allowed = "、".join(("off", "low", "medium", "high"))
+        raise ConfigError(f"思考等级只能是 {allowed}，当前是 {value!r}")
+    return cleaned
+
+
 @dataclass(frozen=True)
 class Settings:
     project_dir: Path
@@ -65,6 +78,8 @@ class Settings:
     feishu_app_secret: str
     feishu_root_node_token: str
     feishu_base_url: str
+    llm_search_reasoning: str = "off"
+    llm_assistant_reasoning: str = "high"
 
     @property
     def data_dir(self) -> Path:
@@ -139,6 +154,8 @@ def load_settings(project_dir: Path, environ: Mapping[str, str] | None = None) -
         llm_api_base=llm_base,
         llm_api_key=llm_key,
         llm_model=get("LLM_MODEL"),
+        llm_search_reasoning=_reasoning(get("LLM_SEARCH_REASONING", "off"), "off"),
+        llm_assistant_reasoning=_reasoning(get("LLM_ASSISTANT_REASONING", "high"), "high"),
         embedding_api_base=get("EMBEDDING_API_BASE").rstrip("/") or llm_base,
         embedding_api_key=get("EMBEDDING_API_KEY") or llm_key,
         embedding_model=get("EMBEDDING_MODEL"),

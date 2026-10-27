@@ -131,6 +131,18 @@ def test_keyword_only_skips_embedding_and_rerank(tmp_path, docs_repo):
     assert len(emb.calls) == embed_calls and rr.calls == []
 
 
+def test_per_document_keeps_only_a_few_chunks_from_the_same_file(tmp_path, docs_repo):
+    docs_repo.write("many.md", "\n\n".join(f"# 节{i}\n\n端口说明 {i}" for i in range(12)))
+    docs_repo.write("other.md", "# 另一篇\n\n端口说明 另一篇")
+    index = Index(tmp_path / "i.sqlite")
+    index.sync(*commit_docs(docs_repo))
+    hits = index.search("端口", 8, per_document=2).hits
+    assert len(hits) <= 4
+    assert sum(hit.path == "many.md" for hit in hits) <= 2
+    assert len({(hit.path, hit.heading) for hit in hits}) == len(hits)
+    assert any(hit.path == "other.md" for hit in hits)
+
+
 def test_limit_above_candidate_count_returns_more_hits(tmp_path, docs_repo):
     docs_repo.write("many.md", "\n\n".join(f"# 节{i}\n\n端口说明 {i}" for i in range(30)))
     index = Index(tmp_path / "i.sqlite", FakeEmbedder(), "emb")

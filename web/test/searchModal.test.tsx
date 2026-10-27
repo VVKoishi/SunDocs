@@ -8,9 +8,9 @@ it("Esc 关闭搜索弹窗", async () => {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
-  await act(async () => root.render(<SearchModal onAskAi={() => {}} />));
+  await act(async () => root.render(<SearchModal />));
   await act(async () => searchModal.open());
-  expect(container.querySelector(".DocSearch-Modal")).not.toBeNull();
+  expect(container.querySelector(".sun-search-panel")).not.toBeNull();
   await act(async () => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   });

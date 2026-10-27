@@ -1,5 +1,7 @@
 import type { DocSearchHit, DocSearchTransformClient } from "@docsearch/react";
 
+import { leafHeading } from "../chat/adapter";
+
 export const SEARCH_API = "/sun/search";
 export const SEARCH_LIMIT = 20;
 
@@ -64,25 +66,22 @@ function relevanceLabel(score: number | null | undefined, best: number): string 
   return `相关度 ${Math.round((Math.max(0, score) / best) * 100)}%`;
 }
 
-function detailLine(hit: SearchHit, best: number): string {
-  const parts: string[] = [];
-  const relevance = relevanceLabel(hit.score, best);
-  if (relevance) parts.push(relevance);
-  if (hit.heading) parts.push(hit.title);
-  return parts.join(" · ");
+function sectionTitle(hit: SearchHit): string {
+  const leaf = hit.heading ? leafHeading(hit.heading) : "";
+  return leaf && leaf !== hit.title ? leaf : hit.title;
 }
 
 export function toAlgoliaHits(payload: SearchPayload, query = ""): DocSearchHit[] {
   const best = Math.max(0, ...payload.hits.map((hit) => (typeof hit.score === "number" ? hit.score : 0)));
   return payload.hits.map((hit, i) => {
-    const headings = hit.heading ? hit.heading.split(" > ").filter(Boolean).slice(0, 5) : [];
-    // lvl1 的标题行显示章节，下面一行显示正文片段。DocSearch 只在 lvl1 时渲染 content。
-    const titleLine = headings.join(" / ") || hit.title;
-    const levels = [hit.title, titleLine];
+    // lvl0 是文档名（同一篇只出现一次分组），lvl1 只显示当前小节，避免标题和路径重复堆叠。
+    const title = sectionTitle(hit);
+    const levels = [hit.title, title];
     const hierarchy = toHierarchy(levels, escapeHtml);
     const highlighted = toHighlight(levels, query);
-    const extra = detailLine(hit, best);
-    const content = extra ? `${escapeHtml(extra)}<br>${highlight(hit.snippet, query)}` : highlight(hit.snippet, query);
+    const relevance = relevanceLabel(hit.score, best);
+    const snippet = highlight(hit.snippet, query);
+    const content = relevance ? `${escapeHtml(relevance)}<br>${snippet}` : snippet;
     const hashAt = hit.url.indexOf("#");
     return {
       objectID: `${hit.path}#${i}`,

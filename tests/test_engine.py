@@ -29,7 +29,8 @@ def test_publishes_and_indexes(tmp_path, docs_repo):
     settings, store, index, engine = build(tmp_path, docs_repo)
     result = engine.run()
     assert result.ok and result.revision == content_rev(docs_repo.path) and result.index.indexed == ["docs/index.mdx"]
-    assert (settings.publish_dir / "docs" / "index.mdx").read_text(encoding="utf-8").endswith(HOME)
+    published = (settings.publish_dir / "docs" / "index.mdx").read_text(encoding="utf-8")
+    assert published.endswith(HOME)
     state = store.load()
     assert state.published_revision == result.revision and state.synced_revision == result.revision
     assert index.search("welcome").hits[0].path == "docs/index.mdx"
@@ -55,7 +56,8 @@ def test_directory_edits_publish_without_a_commit(tmp_path, docs_repo):
     settings = make_settings(tmp_path, docs)
     engine = Engine(settings, FileSource(docs), StateStore(settings.state_file), Index(settings.index_file), None)
     assert engine.run().ok
-    assert (settings.publish_dir / "plain" / "index.mdx").read_text(encoding="utf-8").endswith(HOME)
+    plain = (settings.publish_dir / "plain" / "index.mdx").read_text(encoding="utf-8")
+    assert plain.endswith(HOME)
     assert not (docs / ".git").exists()
 
     (docs / "index.mdx").write_text("# Home\n\ndraft text", encoding="utf-8")
