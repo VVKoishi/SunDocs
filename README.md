@@ -98,7 +98,7 @@ SunDocs 每次发布都会按目录结构生成 `navigation` 并**覆盖**手写
 ```powershell
 .\.venv\Scripts\sundocs start --background   # 后台模式：忽略 Ctrl+C / Ctrl+Break，输出写到 data\logs\console.out / console.err
 .\.venv\Scripts\sundocs ensure                # 没在运行（或卡死）就拉起来，并记录上一次是怎么结束的（手动排查用）
-.\.venv\Scripts\sundocs install-task          # 创建计划任务 SunDocsWatchdog：由任务计划程序直接运行 SunDocs（后台模式），每 5 分钟和登录时检查，没在运行就启动，已在运行时忽略
+.\.venv\Scripts\sundocs install-task          # 创建计划任务 SunDocsWatchdog：每 5 分钟和登录时检查，没在运行就另起进程；服务不属于任务作业，任务结束不会把它一起杀掉
 .\.venv\Scripts\sundocs uninstall-task        # 删除计划任务
 ```
 
@@ -108,9 +108,7 @@ SunDocs 每次发布都会按目录结构生成 `navigation` 并**覆盖**手写
 - `退出（PID …）：…`：自己退出时写下的原因（正常停止、异常、收到关闭事件）。
 - `检查发现 sundocs 没有在运行。上一次运行最后一次心跳在 …，之后没有任何退出记录`：进程是被外部强制结束的（任务管理器、taskkill，或所属的父进程/作业被关闭时连带结束），它自己来不及写日志；心跳每 30 秒更新一次（`heartbeat.json`），据此可以估出结束的时间点。心跳里带有当时本进程占用、整机可用内存，以及当时正在运行的进程（占用最高的一批，外加全部进程名）。可用内存低于 1GB 或使用率达到 90% 时，时间线会另记一条「内存紧张」。下次启动如果发现上一次是被强制结束的，会把最后一次心跳里的进程快照写进时间线，并查系统日志里有没有内存耗尽事件。
 
-后台进程不会出现任何窗口：计划任务 / `ensure` 用 `pythonw` 启动，Caddy、mint 也以无窗口方式拉起。
-
-计划任务只是兜底：真正要解决的是不被误杀。前台运行（自己在终端里 `sundocs start`）保持原样，按 Ctrl+C 即可停止。
+后台进程不会出现任何窗口：计划任务里的 `ensure` 用 WMI 另起 `pythonw`，Caddy、mint 也以无窗口方式拉起。这样服务不在计划任务的作业里，任务实例结束、离开空闲，都不会把服务硬结束。前台运行（自己在终端里 `sundocs start`）保持原样，按 Ctrl+C 即可停止。
 
 ## 页面组件
 

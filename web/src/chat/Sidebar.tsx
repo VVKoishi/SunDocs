@@ -67,6 +67,13 @@ export const Sidebar: FC = () => {
   }, [open, narrow, panelWidth]);
 
   useEffect(() => {
+    const root = document.documentElement;
+    if (open && !narrow) root.setAttribute("data-sun-assistant", "open");
+    else root.removeAttribute("data-sun-assistant");
+    return () => root.removeAttribute("data-sun-assistant");
+  }, [open, narrow]);
+
+  useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       // 下拉菜单、提示等浮层会先处理 Esc（并 preventDefault），此时只关浮层，不关侧栏

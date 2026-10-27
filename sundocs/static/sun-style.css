@@ -1,5 +1,11 @@
 /* SunDocs 注入的全局样式（Mintlify 会自动加载内容目录里的 .css） */
 
+/* 汉字统一用微软雅黑。Inter、Paper Mono 仍负责英文和代码，它们没有的汉字才落到微软雅黑，避免系统回退成微软雅黑 UI。 */
+html {
+  --font-inter: "Inter", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif !important;
+  --font-paper-mono: "paperMono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", "Microsoft YaHei", monospace !important;
+}
+
 /* 左侧导航：名称单行显示，过长用省略号；完整名称由悬浮提示（title）显示 */
 #sidebar-content .sidebar-group-header,
 #sidebar-content .sidebar-title {
@@ -94,34 +100,148 @@
   transform: rotate(180deg);
 }
 
-/* 正文表格铺满页面宽度，列按内容分配，格内换行。Mintlify 默认每个单元格至少 150px，列一多就把后面的列挤出可视区域。 */
-.mdx-content table {
-  width: 100% !important;
-  min-width: 0 !important;
-  max-width: 100% !important;
-  table-layout: auto !important;
-}
-
+/* 正文表格沿用 Mintlify 的排法，最小列宽从 150px 收到 100px；字色从灰色改成浅色黑、深色白。 */
 .mdx-content th,
 .mdx-content td {
-  min-width: 0 !important;
-  width: auto !important;
-  white-space: normal !important;
-  overflow-wrap: break-word;
+  min-width: 100px !important;
+  color: #000;
+}
+
+html.dark .mdx-content th,
+html.dark .mdx-content td {
+  color: #fff;
+}
+
+/* 正文默认黑色，字号 16px。深色页用白色，标题和链接各自的颜色不动。 */
+.mdx-content {
+  color: #000;
+  font-size: 16px;
+}
+
+html.dark .mdx-content {
+  color: #fff;
+}
+
+/* 引用块是文档里的注释，比正文小一号。 */
+.mdx-content blockquote {
   font-size: 14px;
-  line-height: 1.5;
-  vertical-align: top;
 }
 
-.mdx-content td code,
-.mdx-content th code {
-  overflow-wrap: anywhere;
-  font-size: 0.92em;
+/* 右侧「On this page」可收起。尺寸对齐 Mintlify 的版心；按钮图标与 Claude 文档站相同。 */
+:root {
+  --toc-wrapper-max: 92rem;
+  --toc-wrapper-pad: 2rem;
+  --toc-col: 19rem;
+  --toc-side: 28rem;
+  --toc-btn-size: 1.75rem;
 }
 
-.mdx-content div:has(> table),
-.mdx-content div:has(table) {
-  width: 100% !important;
-  max-width: 100% !important;
-  min-width: 0 !important;
+#toc-collapse-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  position: fixed;
+  top: 10rem;
+  right: calc(
+    max((100% - var(--toc-wrapper-max)) / 2, 0px) + var(--toc-wrapper-pad) + var(--toc-col) - var(--toc-btn-size) - 0.35rem
+  );
+  transition: right 200ms ease-out;
+  z-index: 30;
+  width: var(--toc-btn-size);
+  height: var(--toc-btn-size);
+  padding: 0;
+  border-radius: 9999px;
+  border: 1px solid rgb(var(--gray-200));
+  background: rgb(var(--background-light));
+  color: rgb(var(--gray-500));
+  cursor: pointer;
+}
+
+html.dark #toc-collapse-toggle {
+  border-color: rgb(var(--gray-700));
+  background: rgb(var(--background-dark));
+  color: rgb(var(--gray-400));
+}
+
+#toc-collapse-toggle:hover {
+  background: rgb(var(--gray-100));
+  color: rgb(var(--gray-900));
+}
+
+html.dark #toc-collapse-toggle:hover {
+  background: rgb(var(--gray-800));
+  color: rgb(var(--gray-100));
+}
+
+#toc-collapse-toggle svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#toc-collapse-toggle .toc-glyph {
+  display: none;
+  stroke-width: 2;
+}
+
+@media print {
+  #toc-collapse-toggle {
+    display: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #toc-collapse-toggle {
+    transition: none;
+  }
+}
+
+@media (min-width: 1280px) {
+  html:has(#table-of-contents-layout) #toc-collapse-toggle {
+    display: flex;
+  }
+
+  html.toc-collapsed #toc-collapse-toggle .toc-chevron {
+    transform: rotate(180deg);
+  }
+
+  html.toc-collapsed #toc-collapse-toggle {
+    right: 0.5rem;
+    width: auto;
+    padding: 0 0.5rem;
+    gap: 0.25rem;
+  }
+
+  html.toc-collapsed #toc-collapse-toggle .toc-glyph {
+    display: block;
+  }
+
+  html.toc-collapsed #table-of-contents-layout,
+  html[data-sun-assistant="open"] #table-of-contents-layout {
+    display: none !important;
+  }
+
+  html.toc-collapsed #content-side-layout:has(#table-of-contents-layout),
+  html[data-sun-assistant="open"] #content-side-layout:has(#table-of-contents-layout) {
+    display: none !important;
+  }
+
+  html.toc-collapsed #content-container:has(#table-of-contents-layout) #content-area,
+  html[data-sun-assistant="open"] #content-container:has(#table-of-contents-layout) #content-area {
+    width: 100% !important;
+  }
+
+  html.toc-collapsed #content-container:has(#table-of-contents-layout) #content-area > *,
+  html[data-sun-assistant="open"] #content-container:has(#table-of-contents-layout) #content-area > * {
+    max-width: calc(var(--toc-wrapper-max) - var(--toc-side));
+  }
+
+  /* 助手面板盖住右缘，这时目录已经让开，按钮先藏起来 */
+  html[data-sun-assistant="open"] #toc-collapse-toggle {
+    display: none !important;
+  }
 }

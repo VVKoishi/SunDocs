@@ -16,6 +16,8 @@ function runLoader({ secure }: { secure: boolean }) {
   new Function(source)();
 }
 
+const originalSupports = window.CSS.supports.bind(window.CSS);
+
 beforeEach(() => {
   copied = null;
   execResult = true;
@@ -24,6 +26,14 @@ beforeEach(() => {
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
   Object.defineProperty(window, "ClipboardItem", { configurable: true, writable: true, value: undefined });
   document.getElementById("sundocs-widget-script")?.remove();
+  document.getElementById("toc-collapse-toggle")?.remove();
+  document.documentElement.classList.remove("toc-collapsed");
+  localStorage.removeItem("docs-toc-collapsed");
+  window.CSS.supports = () => false;
+});
+
+afterAll(() => {
+  window.CSS.supports = originalSupports;
 });
 
 it("非安全上下文下按 Mintlify 的方式复制（new ClipboardItem + clipboard.write）", async () => {
@@ -77,6 +87,36 @@ it("安全上下文下不覆盖原有 clipboard", () => {
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: original });
   runLoader({ secure: true });
   expect(navigator.clipboard).toBe(original);
+});
+
+it("支持 :has 时放上英文目录按钮，图标与 Claude 文档站相同", () => {
+  window.CSS.supports = (query: string) => query === "selector(:has(*))";
+  runLoader({ secure: true });
+  const button = document.getElementById("toc-collapse-toggle") as HTMLButtonElement;
+  expect(button.title).toBe("Hide table of contents");
+  expect(button.getAttribute("aria-label")).toBe("Hide table of contents");
+  expect(button.querySelector(".toc-chevron path")?.getAttribute("d")).toBe("M9 18l6-6-6-6");
+  expect(button.querySelector(".toc-glyph path")?.getAttribute("d")).toBe("M4 6h16M4 12h10M4 18h16");
+  button.click();
+  expect(document.documentElement.classList.contains("toc-collapsed")).toBe(true);
+  expect(localStorage.getItem("docs-toc-collapsed")).toBe("1");
+  expect(button.getAttribute("aria-label")).toBe("Show table of contents");
+  button.click();
+  expect(document.documentElement.classList.contains("toc-collapsed")).toBe(false);
+  expect(localStorage.getItem("docs-toc-collapsed")).toBeNull();
+});
+
+it("记住的收起状态在再次加载时还在", () => {
+  window.CSS.supports = () => true;
+  localStorage.setItem("docs-toc-collapsed", "1");
+  runLoader({ secure: true });
+  expect(document.documentElement.classList.contains("toc-collapsed")).toBe(true);
+  expect(document.getElementById("toc-collapse-toggle")?.getAttribute("aria-label")).toBe("Show table of contents");
+});
+
+it("不支持 :has 时不放目录按钮", () => {
+  runLoader({ secure: true });
+  expect(document.getElementById("toc-collapse-toggle")).toBeNull();
 });
 
 it("只追加一次 widget 脚本", () => {

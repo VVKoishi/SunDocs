@@ -66,4 +66,87 @@
     script.defer = true;
     (document.head || document.documentElement).appendChild(script);
   }
+
+  // 右侧目录收起按钮。布局在 sun-style.css；没有 :has() 时不启用，避免目录藏了正文却没有变宽。
+  if (!(window.CSS && CSS.supports("selector(:has(*))"))) return;
+
+  var TOC_KEY = "docs-toc-collapsed";
+  var TOC_CLASS = "toc-collapsed";
+  var TOC_HIDE = "Hide table of contents";
+  var TOC_SHOW = "Show table of contents";
+
+  function tocCollapsed() {
+    return document.documentElement.classList.contains(TOC_CLASS);
+  }
+
+  function setTocCollapsed(collapsed) {
+    document.documentElement.classList.toggle(TOC_CLASS, collapsed);
+    try {
+      if (collapsed) localStorage.setItem(TOC_KEY, "1");
+      else localStorage.removeItem(TOC_KEY);
+    } catch (e) {
+      // 存储不可用时只在本页生效
+    }
+  }
+
+  try {
+    if (localStorage.getItem(TOC_KEY) === "1") setTocCollapsed(true);
+  } catch (e) {
+    // 忽略
+  }
+
+  function renderTocButton(btn) {
+    var collapsed = tocCollapsed();
+    var label = collapsed ? TOC_SHOW : TOC_HIDE;
+    btn.setAttribute("aria-expanded", String(!collapsed));
+    btn.setAttribute("aria-label", label);
+    btn.title = label;
+  }
+
+  function startTocButton() {
+    if (document.getElementById("toc-collapse-toggle")) return;
+    var btn = document.createElement("button");
+    btn.id = "toc-collapse-toggle";
+    btn.type = "button";
+    btn.setAttribute("aria-controls", "table-of-contents-layout");
+
+    function icon(className, d) {
+      var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("aria-hidden", "true");
+      svg.setAttribute("class", className);
+      var path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", d);
+      svg.appendChild(path);
+      return svg;
+    }
+    btn.appendChild(icon("toc-chevron", "M9 18l6-6-6-6"));
+    btn.appendChild(icon("toc-glyph", "M4 6h16M4 12h10M4 18h16"));
+
+    btn.addEventListener("click", function () {
+      setTocCollapsed(!tocCollapsed());
+      renderTocButton(btn);
+    });
+
+    function syncToc() {
+      var stored = false;
+      try {
+        stored = localStorage.getItem(TOC_KEY) === "1";
+      } catch (e) {
+        stored = false;
+      }
+      setTocCollapsed(stored);
+      renderTocButton(btn);
+    }
+    window.addEventListener("storage", function (event) {
+      if (event.storageArea !== localStorage) return;
+      if (event.key === null || event.key === TOC_KEY) syncToc();
+    });
+    window.addEventListener("pageshow", syncToc);
+    renderTocButton(btn);
+    document.body.prepend(btn);
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startTocButton, { once: true });
+  else startTocButton();
 })();

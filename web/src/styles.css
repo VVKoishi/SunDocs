@@ -98,7 +98,7 @@
 }
 
 .sun-root .DocSearch-Container {
-  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-family: Inter, "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
 }
 
 .sun-root .DocSearch-Modal {
@@ -171,7 +171,7 @@
   border-radius: 16px;
   background: #fff;
   color: #1c1917;
-  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-family: Inter, "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 14px;
   box-shadow: 0 24px 48px rgb(15 23 20 / 16%);
 }
@@ -400,6 +400,50 @@
   font-size: 12px;
 }
 
+.sun-root.dark .sun-search-panel {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: #0a0d0d;
+  color: rgb(229, 231, 235);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+.sun-root.dark .sun-search-bar,
+.sun-root.dark .sun-search-footer {
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.sun-root.dark .sun-search-footer,
+.sun-root.dark .sun-search-recent h3,
+.sun-root.dark .sun-search-ai-label,
+.sun-root.dark .sun-search-pending,
+.sun-root.dark .sun-search-hits .sun-search-anchor,
+.sun-root.dark .sun-search-hits p {
+  color: rgb(156, 163, 175);
+}
+
+.sun-root.dark .sun-search-input::placeholder {
+  color: rgb(156, 163, 175);
+}
+
+.sun-root.dark .sun-search-recent button:hover,
+.sun-root.dark .sun-search-hits button.is-active,
+.sun-root.dark .sun-search-hits button:hover {
+  background: #111716;
+}
+
+.sun-root.dark .sun-search-ai {
+  background: #111716;
+}
+
+.sun-root.dark .sun-search-ai.is-collapsed .sun-search-fold {
+  background: linear-gradient(to bottom, rgb(17 23 22 / 0%), #111716 55%);
+}
+
+.sun-root.dark .sun-search-cite {
+  background: rgb(74 222 128 / 16%);
+  color: #86efac;
+}
+
 .sun-root {
   --radius: 0.625rem;
   --background: oklch(1 0 0);
@@ -420,7 +464,7 @@
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-family: Inter, "Microsoft YaHei", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 14px;
   line-height: 1.5;
   color: var(--foreground);

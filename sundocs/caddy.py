@@ -3,7 +3,8 @@ from __future__ import annotations
 
 def render_caddyfile(settings) -> str:
     sundocs = f"127.0.0.1:{settings.internal_port}"
-    mint = f"127.0.0.1:{settings.mint_port}"
+    # 新版 mint dev 只监听 ::1，连 127.0.0.1 会被拒绝，页面就会 502。
+    mint = f"[::1]:{settings.mint_port}"
     return (
         "{\n"
         "\tadmin off\n"

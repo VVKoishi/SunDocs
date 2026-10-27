@@ -126,12 +126,15 @@ def test_install_task_registers_the_service_itself_as_a_task_and_starts_it(tmp_p
     assert create[create.index("/TN") + 1] == cli.TASK_NAME
     text = xml["text"]
     assert "<Command>" in text and "pythonw" in text.lower()
-    assert f'--project-dir "{settings.project_dir}" start --background' in text.replace("&quot;", '"')
+    assert f'--project-dir "{settings.project_dir}" ensure' in text.replace("&quot;", '"')
+    assert "start --background" not in text
     assert f"<WorkingDirectory>{settings.project_dir}</WorkingDirectory>" in text
     assert "<Interval>PT5M</Interval>" in text  # 每 5 分钟检查：没在运行就启动
     assert "<LogonTrigger>" in text  # 登录时也启动
     assert "<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>" in text  # 已在运行时不重复启动
-    assert "<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>" in text  # 长期运行，不被任务计划程序按时限结束
+    assert "<ExecutionTimeLimit>PT2M</ExecutionTimeLimit>" in text  # 只限制这次检查，服务进程不在任务里
+    assert "<StopOnIdleEnd>false</StopOnIdleEnd>" in text  # 离开空闲时不要把任务（以及以前挂在任务上的服务）停掉
+    assert "<AllowHardTerminate>false</AllowHardTerminate>" in text
     assert "<Hidden>true</Hidden>" in text and "<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>" in text
     assert calls[1][:2] == ["schtasks", "/Run"]
 

@@ -306,12 +306,13 @@ def ensure(
 
 
 def task_xml(interpreter: Path, project_dir: Path) -> str:
-    """计划任务定义：任务本身就是服务进程（不是"检查完再用别的办法拉起"）。
+    """计划任务只跑 ensure，不自己当服务进程。
 
-    进程由任务计划程序直接启动，不属于任何会话/终端的进程树；每 5 分钟和登录时各触发一次，
-    已经在运行时 IgnoreNew 会忽略这次触发，进程没了（被结束、崩溃）下一次触发就把它拉起来。
+    服务若直接作为任务进程，就活在任务的作业里。任务实例一旦结束（离开空闲、任务被更新），
+    作业会把进程硬结束，来不及写退出日志，看起来像被外部杀掉。ensure 用 WMI 另起进程，
+    新进程不属于这次任务的作业，任务自己几秒后退出也不影响服务。
     """
-    arguments = f'-m sundocs.cli --project-dir "{project_dir}" start --background'
+    arguments = f'-m sundocs.cli --project-dir "{project_dir}" ensure'
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo><Description>SunDocs 文档站：每 5 分钟和登录时检查，没在运行就启动（已在运行时忽略）</Description></RegistrationInfo>
@@ -328,13 +329,17 @@ def task_xml(interpreter: Path, project_dir: Path) -> str:
     <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
-    <AllowHardTerminate>true</AllowHardTerminate>
+    <AllowHardTerminate>false</AllowHardTerminate>
     <StartWhenAvailable>true</StartWhenAvailable>
     <AllowStartOnDemand>true</AllowStartOnDemand>
     <Enabled>true</Enabled>
     <Hidden>true</Hidden>
-    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <ExecutionTimeLimit>PT2M</ExecutionTimeLimit>
     <Priority>7</Priority>
+    <IdleSettings>
+      <StopOnIdleEnd>false</StopOnIdleEnd>
+      <RestartOnIdle>false</RestartOnIdle>
+    </IdleSettings>
   </Settings>
   <Actions Context="Author">
     <Exec>
@@ -361,7 +366,7 @@ def install_task(settings: Settings, runner=subprocess.run) -> int:
         print(f"创建计划任务失败：{(create.stderr or create.stdout).strip()}")
         return 1
     runner(["schtasks", "/Run", "/TN", TASK_NAME], capture_output=True, text=True, encoding="utf-8", errors="replace")
-    print(f"已创建计划任务 {TASK_NAME}：由任务计划程序直接运行 SunDocs，每 5 分钟和登录时检查，没在运行就启动；原因记录在 {settings.log_dir / 'lifecycle.log'}")
+    print(f"已创建计划任务 {TASK_NAME}：每 5 分钟和登录时检查，没在运行就另起一个不受任务作业约束的进程；原因记录在 {settings.log_dir / 'lifecycle.log'}")
     return 0
 
 
