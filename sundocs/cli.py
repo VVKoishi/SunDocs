@@ -17,6 +17,7 @@ from xml.sax.saxutils import escape
 
 import uvicorn
 
+from sundocs import __version__
 from sundocs.caddy import render_caddyfile
 from sundocs.config import ConfigError, Settings, load_settings
 from sundocs.engine import Engine
@@ -428,19 +429,123 @@ def check(settings: Settings) -> int:
     return 1 if problems else 0
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="sundocs")
-    parser.add_argument("--project-dir", default=".")
-    sub = parser.add_subparsers(dest="command", required=True)
-    start_parser = sub.add_parser("start")
+def discover_project_dir(explicit: str | None = None) -> Path | None:
+    """找 sundocs.env 所在的目录：显式指定 > 当前目录及上层 > 之前用 `sundocs use` 记住的目录。"""
+    if explicit:
+        return Path(explicit).expanduser().resolve()
+    for candidate in (Path.cwd(), *Path.cwd().parents):
+        if (candidate / "sundocs.env").is_file():
+            return candidate
+    remembered = read_remembered_project()
+    if remembered is not None:
+        return remembered
+    return None
+
+
+def remember_file() -> Path:
+    return Path(os.environ.get("USERPROFILE") or Path.home()) / ".sundocs" / "project"
+
+
+def read_remembered_project() -> Path | None:
+    try:
+        text = remember_file().read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if not text:
+        return None
+    path = Path(text)
+    return path if (path / "sundocs.env").is_file() else None
+
+
+def use(project_dir: Path | None) -> int:
+    """记住项目目录，之后在任意目录都能直接跑 sundocs。"""
+    if project_dir is None or not (project_dir / "sundocs.env").is_file():
+        print("用法：sundocs use <项目目录>（目录里要有 sundocs.env）")
+        return 2
+    target = remember_file()
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(str(project_dir), encoding="utf-8")
+    except OSError as exc:
+        print(f"写入 {target} 失败：{exc}")
+        return 1
+    print(f"已记住项目目录：{project_dir}")
+    print("之后可以在任意目录直接运行 sundocs start / sundocs sync 等命令。")
+    return 0
+
+
+def status(settings: Settings) -> int:
+    url = f"http://127.0.0.1:{settings.internal_port}/sun/health"
+    try:
+        with urllib.request.urlopen(url, timeout=5) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except OSError:
+        print("sundocs 没有在运行（或健康检查接口不可用）")
+        print(f"项目目录：{settings.project_dir}")
+        return 1
+    except ValueError as exc:
+        print(f"健康检查返回的内容无法解析：{exc}")
+        return 1
+    index = data.get("index") or {}
+    last = data.get("last_run") or {}
+    print(f"项目目录：{settings.project_dir}")
+    print(f"文档目录：{data.get('document_dir')}")
+    print(f"站点地址：http://{settings.lan_host}:{settings.site_port}/")
+    print(f"索引：{index.get('documents', 0)} 篇文档 / {index.get('chunks', 0)} 个片段（{index.get('index_mode') or data.get('index_mode')}）")
+    if last:
+        print(f"最近一次同步：{'成功' if last.get('ok') else '失败'}{'，' + str(last.get('error')) if last.get('error') else ''}")
+    return 0
+
+
+def parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="sundocs",
+        description="把文档目录发布成局域网文档站，并带上检索与问答。",
+        epilog="在项目目录（含 sundocs.env）里直接运行；在其他目录先用 sundocs use <项目目录> 记住它。",
+    )
+    parser.add_argument("--project-dir", help="项目目录，默认当前目录及上层里含 sundocs.env 的目录")
+    parser.add_argument("--version", action="store_true", help="显示版本")
+    sub = parser.add_subparsers(dest="command")
+    start_parser = sub.add_parser("start", help="前台启动，Ctrl+C 停止")
     start_parser.add_argument(
         "--background", action="store_true", help="后台运行：忽略 Ctrl+C / Ctrl+Break，输出写到 data\\logs\\console.*"
     )
-    for name in ("stop", "restart", "sync", "check", "ensure", "install-task", "uninstall-task"):
-        sub.add_parser(name)
+    sub.add_parser("stop", help="停止正在运行的实例")
+    sub.add_parser("restart", help="停掉再在后台重新启动")
+    sub.add_parser("sync", help="立刻让正在运行的服务重新读取文档目录")
+    sub.add_parser("status", help="显示运行状态、站点地址和索引概况")
+    sub.add_parser("check", help="检查配置、文档目录和依赖是否齐全")
+    sub.add_parser("ensure", help="没在运行就拉起来（供计划任务调用）")
+    sub.add_parser("install-task", help="创建计划任务，定时检查并自动恢复")
+    sub.add_parser("uninstall-task", help="删除计划任务")
+    use_parser = sub.add_parser("use", help="记住项目目录，之后在任意目录都能直接运行")
+    use_parser.add_argument("directory", nargs="?", help="含 sundocs.env 的项目目录")
+    sub.add_parser("version", help="显示版本")
     args = parser.parse_args(argv)
+    if args.version and not args.command:
+        args.command = "version"
+    if not args.command:
+        parser.print_help()
+        raise SystemExit(2)
+    if args.command == "use" and not args.project_dir:
+        args.project_dir = args.directory
+    return args
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    if args.command == "version":
+        print(f"sundocs {__version__}")
+        return 0
+    project_dir = discover_project_dir(args.project_dir)
+    if args.command == "use":
+        return use(project_dir)
+    if project_dir is None:
+        print("找不到 SunDocs 项目目录：当前目录及上层都没有 sundocs.env。")
+        print("请在项目目录里运行，或用 sundocs use <项目目录> 记住它，也可以加 --project-dir <项目目录>。")
+        return 2
     try:
-        settings = load_settings(Path(args.project_dir))
+        settings = load_settings(project_dir)
     except ConfigError as exc:
         print(f"配置错误：{exc}")
         return 2
@@ -450,6 +555,7 @@ def main(argv: list[str] | None = None) -> int:
         "stop": stop,
         "restart": restart,
         "sync": sync,
+        "status": status,
         "check": check,
         "ensure": ensure,
         "install-task": install_task,

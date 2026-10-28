@@ -15,6 +15,11 @@
    npm i -g mint --prefix bin\mint --allow-scripts=keytar,sharp,esbuild,@scarf/scarf
    ```
 5. 安装 sundocs：`py -3.11 -m venv .venv; .\.venv\Scripts\python -m pip install -e .`
+   装完 `sundocs` 命令就在 `.venv\Scripts\` 里。想在任意终端直接敲 `sundocs`，把该目录加进 PATH：
+   ```powershell
+   [Environment]::SetEnvironmentVariable("PATH", "$env:PATH;$PWD\.venv\Scripts", "User")
+   ```
+   然后把项目目录记一次 `sundocs use D:\code\sundocs`，之后在任何目录都能直接运行 `sundocs sync`、`sundocs status` 等命令。
 6. 复制 `sundocs.env.example` 为 `sundocs.env` 并填写。
 7. 放行局域网端口（以管理员身份运行）：
    `New-NetFirewallRule -DisplayName "SunDocs" -Direction Inbound -Protocol TCP -LocalPort 80 -Action Allow`
@@ -83,24 +88,33 @@ SunDocs 每次发布都会按目录结构生成 `navigation` 并**覆盖**手写
 
 ## 运行
 
+装好后 `sundocs` 就是一条普通命令。在项目目录（含 `sundocs.env`）里可以直接运行，命令会向上查找该文件；在别的目录先执行一次 `sundocs use <项目目录>`，之后同样可以直接运行，也可以用 `--project-dir <项目目录>` 临时指定。
+
 ```powershell
-.\.venv\Scripts\sundocs check   # 检查环境与配置
-.\.venv\Scripts\sundocs start   # 前台运行，Ctrl+C 停止
-.\.venv\Scripts\sundocs stop    # 从另一个终端停止
-.\.venv\Scripts\sundocs restart # 停掉当前实例并在后台重新启动，命令本身会返回
-.\.venv\Scripts\sundocs sync    # 立刻让正在运行的服务重新读取文档目录
+sundocs check     # 检查环境与配置
+sundocs start     # 前台运行，Ctrl+C 停止
+sundocs stop      # 从另一个终端停止
+sundocs restart   # 停掉当前实例并在后台重新启动，命令本身会返回
+sundocs sync      # 立刻让正在运行的服务重新读取文档目录
+sundocs status    # 运行状态、站点地址、索引篇数/片段数和最近一次同步结果
+sundocs use D:\code\sundocs   # 记住项目目录，之后在任意目录都能直接运行
+sundocs --version
 ```
+
+没装成命令、只想用仓库里的虚拟环境时，把上面的 `sundocs` 换成 `.\.venv\Scripts\sundocs` 即可。
 
 健康状态：`http://127.0.0.1:8765/sun/health`
 
 ### 后台运行与自动恢复
 
 ```powershell
-.\.venv\Scripts\sundocs start --background   # 后台模式：忽略 Ctrl+C / Ctrl+Break，输出写到 data\logs\console.out / console.err
-.\.venv\Scripts\sundocs ensure                # 没在运行（或卡死）就拉起来，并记录上一次是怎么结束的（手动排查用）
-.\.venv\Scripts\sundocs install-task          # 创建计划任务 SunDocsWatchdog：每 5 分钟和登录时检查，没在运行就另起进程；服务不属于任务作业，任务结束不会把它一起杀掉
-.\.venv\Scripts\sundocs uninstall-task        # 删除计划任务
+sundocs start --background   # 后台模式：忽略 Ctrl+C / Ctrl+Break，输出写到 data\logs\console.out / console.err
+sundocs ensure               # 没在运行（或卡死）就拉起来，并记录上一次是怎么结束的（手动排查用）
+sundocs install-task         # 创建计划任务 SunDocsWatchdog：每 5 分钟和登录时检查，没在运行就另起进程；服务不属于任务作业，任务结束不会把它一起杀掉
+sundocs uninstall-task       # 删除计划任务
 ```
+
+计划任务里的命令固定带 `--project-dir`，不依赖 PATH 和 `sundocs use` 的记录。
 
 `data\logs\lifecycle.log` 是退出原因的时间线，每次启动、退出、收到的控制台事件都会记一行：
 

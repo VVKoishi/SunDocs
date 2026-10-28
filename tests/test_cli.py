@@ -155,3 +155,112 @@ def test_start_rewrites_navigation_from_the_document_directory(tmp_path, docs_re
     data = json.loads((settings.publish_dir / "docs.json").read_text(encoding="utf-8"))
     assert "sundocs" not in data
     assert data["navigation"]["tabs"][0]["tab"] == "guides"
+
+
+def test_discover_project_dir_walks_up_from_cwd(tmp_path, monkeypatch):
+    project = tmp_path / "proj"
+    (project / "nested").mkdir(parents=True)
+    (project / "sundocs.env").write_text("SUNDOCS_REPO_PATH=docs\n", encoding="utf-8")
+    monkeypatch.chdir(project / "nested")
+    assert cli.discover_project_dir() == project.resolve()
+
+
+def test_discover_project_dir_prefers_explicit_path(tmp_path, monkeypatch):
+    other = tmp_path / "other"
+    other.mkdir()
+    monkeypatch.setattr(cli, "read_remembered_project", lambda: None)
+    assert cli.discover_project_dir(str(other)) == other.resolve()
+
+
+def test_discover_project_dir_falls_back_to_remembered_project(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    remembered = tmp_path / "remembered"
+    monkeypatch.setattr(cli, "read_remembered_project", lambda: remembered)
+    assert cli.discover_project_dir() == remembered
+
+
+def test_discover_project_dir_returns_none_when_nothing_found(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "read_remembered_project", lambda: None)
+    assert cli.discover_project_dir() is None
+
+
+def test_use_remembers_project_and_rejects_missing_env(tmp_path, monkeypatch, capsys):
+    store = tmp_path / "store" / "project"
+    monkeypatch.setattr(cli, "remember_file", lambda: store)
+    project = tmp_path / "proj"
+    project.mkdir()
+    assert cli.use(project) == 2
+    assert "sundocs use" in capsys.readouterr().out
+    (project / "sundocs.env").write_text("SUNDOCS_REPO_PATH=docs\n", encoding="utf-8")
+    assert cli.use(project) == 0
+    assert store.read_text(encoding="utf-8") == str(project)
+    assert cli.read_remembered_project() == project
+
+
+def test_read_remembered_project_ignores_deleted_directory(tmp_path, monkeypatch):
+    store = tmp_path / "project"
+    store.write_text(str(tmp_path / "gone"), encoding="utf-8")
+    monkeypatch.setattr(cli, "remember_file", lambda: store)
+    assert cli.read_remembered_project() is None
+
+
+def test_main_reports_missing_project(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "read_remembered_project", lambda: None)
+    assert cli.main(["sync"]) == 2
+    assert "找不到 SunDocs 项目目录" in capsys.readouterr().out
+
+
+def test_main_prints_version_without_project(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "read_remembered_project", lambda: None)
+    assert cli.main(["--version"]) == 0
+    assert "sundocs " in capsys.readouterr().out
+
+
+def test_main_use_records_directory(tmp_path, monkeypatch, capsys):
+    store = tmp_path / "store" / "project"
+    monkeypatch.setattr(cli, "remember_file", lambda: store)
+    project = tmp_path / "proj"
+    project.mkdir()
+    (project / "sundocs.env").write_text("SUNDOCS_REPO_PATH=docs\n", encoding="utf-8")
+    assert cli.main(["use", str(project)]) == 0
+    assert "已记住项目目录" in capsys.readouterr().out
+    assert cli.read_remembered_project() == project
+
+
+def test_status_prints_summary(tmp_path, docs_repo, capsys, monkeypatch):
+    payload = {
+        "document_dir": str(docs_repo.path),
+        "index": {"documents": 3, "chunks": 41},
+        "index_mode": "hybrid",
+        "last_run": {"ok": True, "error": None},
+    }
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self):
+            return json.dumps(payload).encode("utf-8")
+
+    monkeypatch.setattr(cli.urllib.request, "urlopen", lambda *a, **k: FakeResponse())
+    settings = make_settings(tmp_path, docs_repo.path)
+    assert cli.status(settings) == 0
+    out = capsys.readouterr().out
+    assert "3 篇文档 / 41 个片段" in out
+    assert "最近一次同步：成功" in out
+
+
+def test_status_reports_not_running(tmp_path, docs_repo, capsys, monkeypatch):
+    def boom(*args, **kwargs):
+        raise OSError("refused")
+
+    monkeypatch.setattr(cli.urllib.request, "urlopen", boom)
+    settings = make_settings(tmp_path, docs_repo.path)
+    assert cli.status(settings) == 1
+    assert "没有在运行" in capsys.readouterr().out
