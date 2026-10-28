@@ -112,10 +112,10 @@ html.dark .mdx-content td {
   color: #fff;
 }
 
-/* 正文默认黑色，字号 16px。深色页用白色，标题和链接各自的颜色不动。 */
+/* 正文默认黑色，字号 14px。深色页用白色，标题和链接各自的颜色不动。 */
 .mdx-content {
   color: #000;
-  font-size: 16px;
+  font-size: 14px;
 }
 
 html.dark .mdx-content {
@@ -124,7 +124,7 @@ html.dark .mdx-content {
 
 /* 引用块是文档里的注释，比正文小一号。 */
 .mdx-content blockquote {
-  font-size: 14px;
+  font-size: 13px;
 }
 
 /* 右侧「On this page」可收起。尺寸对齐 Mintlify 的版心；按钮图标与 Claude 文档站相同。 */
