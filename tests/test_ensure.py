@@ -125,7 +125,7 @@ def test_install_task_registers_the_service_itself_as_a_task_and_starts_it(tmp_p
     assert create[:2] == ["schtasks", "/Create"] and "/F" in create
     assert create[create.index("/TN") + 1] == cli.TASK_NAME
     text = xml["text"]
-    assert "<Command>" in text and "pythonw" in text.lower()
+    assert "<Command>" in text and "sundocs-service" in text.lower()
     assert f'--project-dir "{settings.project_dir}" ensure' in text.replace("&quot;", '"')
     assert "start --background" not in text
     assert f"<WorkingDirectory>{settings.project_dir}</WorkingDirectory>" in text
@@ -142,11 +142,54 @@ def test_install_task_registers_the_service_itself_as_a_task_and_starts_it(tmp_p
 def test_task_xml_escapes_paths_with_special_characters(tmp_path):
     from sundocs.cli import task_xml
 
-    text = task_xml(Path(r"C:\Py & Co\pythonw.exe"), Path(r"D:\a<b>\proj"))
+    text = task_xml(Path(r"C:\Py & Co\sundocs-service.exe"), Path(r"D:\a<b>\proj"))
     assert "Py &amp; Co" in text and "a&lt;b&gt;" in text
     import xml.etree.ElementTree as ET
 
     ET.fromstring(text.split("?>", 1)[1])  # 是合法的 XML
+
+
+def test_service_exe_is_a_renamed_copy_of_pythonw(tmp_path, monkeypatch):
+    base = tmp_path / "base"
+    base.mkdir()
+    real = base / "pythonw.exe"
+    real.write_bytes(b"real-interpreter")
+    scripts = tmp_path / "venv" / "Scripts"
+    scripts.mkdir(parents=True)
+    (scripts / "pythonw.exe").write_bytes(b"launcher-shim")
+    monkeypatch.setattr(cli.sys, "executable", str(scripts / "python.exe"))
+    monkeypatch.setattr(cli.sys, "base_prefix", str(base))
+
+    alias = scripts / cli.SERVICE_EXE_NAME
+    assert cli.ensure_service_exe() == alias
+    # 复制 base 解释器而不是 venv 的启动器，否则进程名会变回 pythonw
+    assert alias.read_bytes() == b"real-interpreter"
+
+
+def test_service_exe_falls_back_to_venv_pythonw_without_base(tmp_path, monkeypatch):
+    scripts = tmp_path / "venv" / "Scripts"
+    scripts.mkdir(parents=True)
+    (scripts / "pythonw.exe").write_bytes(b"launcher-shim")
+    monkeypatch.setattr(cli.sys, "executable", str(scripts / "python.exe"))
+    monkeypatch.setattr(cli.sys, "base_prefix", str(tmp_path / "missing-base"))
+    alias = scripts / cli.SERVICE_EXE_NAME
+    assert cli.ensure_service_exe() == alias
+    assert alias.read_bytes() == b"launcher-shim"
+
+
+def test_service_exe_falls_back_when_copy_fails(tmp_path, monkeypatch):
+    fake_pythonw = tmp_path / "pythonw.exe"
+    fake_pythonw.write_bytes(b"stub")
+    monkeypatch.setattr(cli.sys, "executable", str(tmp_path / "python.exe"))
+    monkeypatch.setattr(cli.sys, "base_prefix", str(tmp_path))
+    monkeypatch.setattr(cli.shutil, "copyfile", lambda *a, **k: (_ for _ in ()).throw(OSError("denied")))
+    assert cli.ensure_service_exe() == fake_pythonw
+
+
+def test_service_exe_without_pythonw_uses_current_interpreter(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli.sys, "executable", str(tmp_path / "python.exe"))
+    monkeypatch.setattr(cli.sys, "base_prefix", str(tmp_path))
+    assert cli.ensure_service_exe() == tmp_path / "python.exe"
 
 
 def test_install_task_reports_failure(tmp_path, docs_repo, capsys):

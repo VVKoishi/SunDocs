@@ -41,10 +41,29 @@ class Scheduler:
         self._retry_at: float | None = None
         self._failures = 0
         self.last_result: RunResult | None = None
+        # 供 sundocs sync 等待这一次同步跑完：记录已完成的轮次，并在跑完后唤醒等待者。
+        self._done = threading.Condition()
+        self._runs = 0
+        self._running = False
 
-    def trigger(self) -> None:
+    def trigger(self) -> int:
+        """请求立刻同步一次，返回「这次请求对应第几轮完成」的编号，供 wait_for_run 使用。"""
         self._forced = True
         self._wake.set()
+        with self._done:
+            # 已经有一轮在跑时，那一轮可能没看到最新的文件改动，所以要等下一轮。
+            return self._runs + (2 if self._running else 1)
+
+    def wait_for_run(self, target: int, timeout: float | None = None) -> RunResult | None:
+        """等到第 target 轮同步结束。超时返回 None（同步仍在后台继续）。"""
+        deadline = None if timeout is None else time.monotonic() + timeout
+        with self._done:
+            while self._runs < target:
+                remaining = None if deadline is None else deadline - time.monotonic()
+                if remaining is not None and remaining <= 0:
+                    return None
+                self._done.wait(remaining)
+            return self.last_result
 
     def next_retry_in(self) -> float | None:
         if self._retry_at is None:
@@ -68,11 +87,16 @@ class Scheduler:
             return False
         self._forced = False
         self._last_head = head
+        with self._done:
+            self._running = True
         try:
             result = self._engine.run()
         except Exception as exc:  # noqa: BLE001 — 任何异常都只算本轮失败，调度线程不能退出
             log.exception("同步异常")
             result = RunResult(revision=head, error=f"{type(exc).__name__}: {exc}")
+        finally:
+            with self._done:
+                self._running = False
         self._record(result)
         return True
 
@@ -87,6 +111,9 @@ class Scheduler:
             delay = min(self._base * 2 ** (self._failures - 1), self._max)
             self._retry_at = self._clock() + delay
             log.warning("同步未完全成功，%.0f 秒后重试：%s", delay, result.summary())
+        with self._done:
+            self._runs += 1
+            self._done.notify_all()
 
     def next_scheduled_in(self) -> float:
         if self._poll is not None:

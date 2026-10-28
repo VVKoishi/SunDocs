@@ -5,6 +5,7 @@ import ctypes
 import json
 import logging
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -33,6 +34,8 @@ from sundocs.scheduler import Scheduler
 from sundocs.state import StateStore
 from sundocs.supervisor import Supervisor, kill_tree
 from sundocs.web import create_app
+
+log = logging.getLogger("sundocs.cli")
 
 
 @dataclass
@@ -230,6 +233,8 @@ def restart(settings: Settings) -> int:
 
 TASK_NAME = "SunDocsWatchdog"
 FROZEN_AFTER_SECONDS = 120
+# sundocs sync 等同步接口返回的上限（接口本身等 120 秒，这里留点余量）。
+SYNC_TIMEOUT = 150.0
 CREATE_NO_WINDOW = 0x08000000
 
 
@@ -249,11 +254,48 @@ def _powershell(script: str, env: dict[str, str] | None = None) -> subprocess.Co
     )
 
 
+# 服务进程的可执行文件副本名。pythonw.exe 这个名字容易被安全软件或“清理内存”工具当成脚本宿主结束，
+# 换成项目自己的名字，任务管理器里也一眼看得出是什么。副本放在 venv 的 Scripts 下（pythonw 就在那儿，
+# 同目录能正确继承虚拟环境），不能放 bin/，否则会被 _kill_orphans 当成孤儿进程清掉。
+SERVICE_EXE_NAME = "sundocs-service.exe"
+
+
+def service_exe() -> Path:
+    """服务用的可执行文件：优先 venv 里的改名副本，没有就退回 pythonw。"""
+    pythonw = Path(sys.executable).with_name("pythonw.exe")
+    alias = pythonw.with_name(SERVICE_EXE_NAME)
+    if alias.exists():
+        return alias
+    return pythonw if pythonw.exists() else Path(sys.executable)
+
+
+def ensure_service_exe() -> Path:
+    """确保改名副本存在。复制失败时退回原来的解释器，不阻断启动。
+
+    不能复制 venv 里的 pythonw.exe：那只是个 263KB 的启动器，运行时会把自己换成真正的
+    pythonw.exe，进程名又变回去。真正能保持名字的是 base 解释器的 pythonw.exe（约 100KB），
+    放在 venv 的 Scripts 下时靠上一级的 pyvenv.cfg 仍能识别出虚拟环境。
+    """
+    pythonw = Path(sys.executable).with_name("pythonw.exe")
+    alias = pythonw.with_name(SERVICE_EXE_NAME)
+    if alias.exists():
+        return alias
+    for source in (Path(sys.base_prefix) / "pythonw.exe", pythonw):
+        if not source.exists():
+            continue
+        try:
+            shutil.copyfile(source, alias)
+        except OSError:
+            continue
+        return alias
+    log.warning("复制 %s 失败，服务仍以 pythonw 运行", alias, exc_info=True)
+    return pythonw if pythonw.exists() else Path(sys.executable)
+
+
 def _spawn_background(settings: Settings) -> bool:
     """通过 WMI 创建进程：新进程不属于计划任务（或任何调用者）的进程树和作业，调用者结束时不会被连带结束。"""
-    # pythonw 没有控制台，加上 ShowWindow=0：整个后台进程树不会出现任何窗口
-    pythonw = Path(sys.executable).with_name("pythonw.exe")
-    interpreter = pythonw if pythonw.exists() else Path(sys.executable)
+    # 改名副本没有控制台，加上 ShowWindow=0：整个后台进程树不会出现任何窗口
+    interpreter = ensure_service_exe()
     command = f'"{interpreter}" -m sundocs.cli --project-dir "{settings.project_dir}" start --background'
     result = _powershell(
         "$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow=[uint16]0}; "
@@ -354,8 +396,7 @@ def task_xml(interpreter: Path, project_dir: Path) -> str:
 
 
 def install_task(settings: Settings, runner=subprocess.run) -> int:
-    pythonw = Path(sys.executable).with_name("pythonw.exe")
-    interpreter = pythonw if pythonw.exists() else Path(sys.executable)
+    interpreter = ensure_service_exe()
     definition = settings.data_dir / "SunDocsTask.xml"
     definition.parent.mkdir(parents=True, exist_ok=True)
     definition.write_bytes(task_xml(interpreter, settings.project_dir).encode("utf-16"))
@@ -383,18 +424,103 @@ def uninstall_task(settings: Settings, runner=subprocess.run) -> int:
     return 0
 
 
-def sync(settings: Settings) -> int:
+def _sync_request(settings: Settings) -> tuple[dict | None, str | None]:
+    """调用本机同步接口。返回 (结果, 错误说明)。"""
     url = f"http://127.0.0.1:{settings.internal_port}/sun/sync"
     request = urllib.request.Request(url, data=b"", method="POST")
+    with urllib.request.urlopen(request, timeout=SYNC_TIMEOUT) as response:
+        payload = response.read()
     try:
-        with urllib.request.urlopen(request, timeout=10) as response:
-            response.read()
-    except Exception as exc:  # noqa: BLE001 — 服务没起来或端口不对时，把原因告诉操作的人
-        print(f"触发更新失败：{exc}")
-        print("请确认 sundocs 已在运行")
+        return json.loads(payload or b"{}"), None
+    except ValueError:
+        return None, f"同步接口返回的内容无法解析：{payload[:200]!r}"
+
+
+def _wait_until_up(settings: Settings, seconds: float) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if _is_healthy(settings):
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def describe_sync(result: dict) -> list[str]:
+    """把一次同步的结果整理成给人看的几行。"""
+    lines: list[str] = []
+    index = result.get("index") or {}
+    indexed = index.get("indexed") or []
+    removed = index.get("removed") or []
+    failed = index.get("failed") or {}
+
+    if indexed:
+        lines.append(f"更新了 {len(indexed)} 篇：")
+        lines += [f"  + {path}" for path in indexed]
+    if removed:
+        lines.append(f"删除了 {len(removed)} 篇：")
+        lines += [f"  - {path}" for path in removed]
+    if not indexed and not removed:
+        lines.append("文档没有变化")
+
+    if failed:
+        lines.append(f"{len(failed)} 篇没能建索引：")
+        lines += [f"  ! {path}：{reason}" for path, reason in failed.items()]
+
+    feishu = result.get("feishu") or {}
+    if feishu:
+        created = feishu.get("created") or []
+        updated = feishu.get("updated") or []
+        archived = feishu.get("archived") or []
+        feishu_failed = feishu.get("failed") or {}
+        if created or updated or archived:
+            lines.append(
+                f"飞书：新建 {len(created)}、更新 {len(updated)}、归档 {len(archived)}"
+            )
+        if feishu_failed:
+            lines.append(f"飞书：{len(feishu_failed)} 篇失败")
+
+    if result.get("error"):
+        lines.append(f"同步失败：{result['error']}")
+    revision = result.get("revision") or ""
+    if revision:
+        lines.append(f"版本：{revision[:10]}")
+    return lines
+
+
+def sync(settings: Settings) -> int:
+    try:
+        result, error = _sync_request(settings)
+    except OSError as exc:
+        # 服务没在跑（最常见：被系统或任务管理器结束）。先拉起再同步，省得手动多跑一步。
+        print(f"服务当前没有响应（{exc.strerror or exc}），正在启动…")
+        if not _start_background_and_wait(settings):
+            print("启动失败，请手动运行 sundocs start 后重试，或运行 sundocs check 检查环境。")
+            return 1
+        print("已启动，接着同步文档…")
+        try:
+            result, error = _sync_request(settings)
+        except OSError as retry_exc:
+            print(f"触发更新失败：{retry_exc}")
+            return 1
+    if error is not None:
+        print(error)
         return 1
-    print("已触发文档更新")
-    return 0
+    if result is None:
+        print("触发更新失败：没有拿到同步结果")
+        return 1
+    if result.get("pending"):
+        print("同步仍在进行（文档较多），稍后用 sundocs status 查看结果")
+        return 0
+
+    for line in describe_sync(result):
+        print(line)
+    return 0 if result.get("ok") else 1
+
+
+def _start_background_and_wait(settings: Settings, seconds: float = 60.0) -> bool:
+    if not _spawn_background(settings):
+        return False
+    return _wait_until_up(settings, seconds)
 
 
 def check(settings: Settings) -> int:

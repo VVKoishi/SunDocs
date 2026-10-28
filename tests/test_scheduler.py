@@ -150,3 +150,35 @@ def test_run_forever_wakes_on_trigger_and_stops():
     sched.trigger()
     thread.join(timeout=5)
     assert not thread.is_alive()
+
+
+def test_trigger_ticket_waits_for_that_run():
+    engine, _, sched = make()
+    ticket = sched.trigger()
+    sched.tick()
+    result = sched.wait_for_run(ticket, timeout=1)
+    assert result is not None and result.ok
+
+
+def test_wait_for_run_times_out_without_a_run():
+    _, _, sched = make()
+    ticket = sched.trigger()
+    assert sched.wait_for_run(ticket, timeout=0.05) is None
+
+
+def test_trigger_while_running_waits_for_the_next_round():
+    engine, _, sched = make()
+    sched.tick()  # 第一轮完成，_runs 变成 1
+    ticket = sched.trigger()
+    assert ticket == 2
+    sched.tick()
+    assert sched.wait_for_run(ticket, timeout=1) is not None
+
+
+def test_run_counter_advances_on_failure_too():
+    engine, _, sched = make()
+    engine.ok = False
+    ticket = sched.trigger()
+    sched.tick()
+    result = sched.wait_for_run(ticket, timeout=1)
+    assert result is not None and not result.ok

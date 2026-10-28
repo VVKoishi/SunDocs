@@ -1,4 +1,4 @@
-# SunDocs
+﻿# SunDocs
 
 本机一个文档目录 → 局域网 Mintlify 文档站 + 网页问答 + 只读 MCP + 可选飞书同步。目录不必是 git 仓库。
 
@@ -23,14 +23,14 @@
 6. 复制 `sundocs.env.example` 为 `sundocs.env` 并填写。
 7. 放行局域网端口（以管理员身份运行）：
    `New-NetFirewallRule -DisplayName "SunDocs" -Direction Inbound -Protocol TCP -LocalPort 80 -Action Allow`
-   mint 的 3333 端口不要放行。
+   mint 的 19732 端口不要放行（内部端口都在 19731/19732，避开 3333、8765 这类常被其他工具占用的号）。
    首次运行时 Windows 可能弹出"允许 node.exe / caddy.exe 访问网络"的对话框，选"取消"即可（只需要上面这条 80 端口规则）。如果已经点了允许，到"高级安全 Windows Defender 防火墙 → 入站规则"中删除针对 node.exe / caddy.exe 的程序规则。
 
 首次运行 `mint dev` 会把渲染包下载到 `%USERPROFILE%\.mintlify`，之后离线也能使用。
 
 ## 文档目录
 
-`SUNDOCS_REPO_PATH` 指向这个目录。SunDocs 直接读目录里的文件，不看 git 提交，也不要求目录里有 `.git`。进程启动时会同步一次，之后默认在本机时区每天 0 点再同步。要立刻更新时，在本机运行 `sundocs sync`（等价于 `POST http://127.0.0.1:8765/sun/sync`，只接受本机调用）。如果要改成固定间隔，设置 `SUNDOCS_POLL_INTERVAL_SECONDS`（单位秒）。
+`SUNDOCS_REPO_PATH` 指向这个目录。SunDocs 直接读目录里的文件，不看 git 提交，也不要求目录里有 `.git`。进程启动时会同步一次，之后默认在本机时区每天 0 点再同步。要立刻更新时，在本机运行 `sundocs sync`（等价于 `POST http://127.0.0.1:19731/sun/sync`，只接受本机调用）；这个命令会等这一次同步跑完，然后列出改了哪些文档、删了哪些、哪些建索引失败，以及飞书那边新建/更新/归档的篇数。服务没在运行时它会先自动拉起再同步。如果要改成固定间隔，设置 `SUNDOCS_POLL_INTERVAL_SECONDS`（单位秒）。
 
 ## 文档目录里的配置
 
@@ -95,7 +95,7 @@ sundocs check     # 检查环境与配置
 sundocs start     # 前台运行，Ctrl+C 停止
 sundocs stop      # 从另一个终端停止
 sundocs restart   # 停掉当前实例并在后台重新启动，命令本身会返回
-sundocs sync      # 立刻让正在运行的服务重新读取文档目录
+sundocs sync      # 立刻同步一次并列出改动（服务没在运行会先自动拉起）
 sundocs status    # 运行状态、站点地址、索引篇数/片段数和最近一次同步结果
 sundocs use D:\code\sundocs   # 记住项目目录，之后在任意目录都能直接运行
 sundocs --version
@@ -103,7 +103,7 @@ sundocs --version
 
 没装成命令、只想用仓库里的虚拟环境时，把上面的 `sundocs` 换成 `.\.venv\Scripts\sundocs` 即可。
 
-健康状态：`http://127.0.0.1:8765/sun/health`
+健康状态：`http://127.0.0.1:19731/sun/health`
 
 ### 后台运行与自动恢复
 
@@ -122,7 +122,7 @@ sundocs uninstall-task       # 删除计划任务
 - `退出（PID …）：…`：自己退出时写下的原因（正常停止、异常、收到关闭事件）。
 - `检查发现 sundocs 没有在运行。上一次运行最后一次心跳在 …，之后没有任何退出记录`：进程是被外部强制结束的（任务管理器、taskkill，或所属的父进程/作业被关闭时连带结束），它自己来不及写日志；心跳每 30 秒更新一次（`heartbeat.json`），据此可以估出结束的时间点。心跳里带有当时本进程占用、整机可用内存，以及当时正在运行的进程（占用最高的一批，外加全部进程名）。可用内存低于 1GB 或使用率达到 90% 时，时间线会另记一条「内存紧张」。下次启动如果发现上一次是被强制结束的，会把最后一次心跳里的进程快照写进时间线，并查系统日志里有没有内存耗尽事件。
 
-后台进程不会出现任何窗口：计划任务里的 `ensure` 用 WMI 另起 `pythonw`，Caddy、mint 也以无窗口方式拉起。这样服务不在计划任务的作业里，任务实例结束、离开空闲，都不会把服务硬结束。前台运行（自己在终端里 `sundocs start`）保持原样，按 Ctrl+C 即可停止。
+后台进程不会出现任何窗口：计划任务里的 `ensure` 用 WMI 另起 `sundocs-service.exe`（`pythonw.exe` 改名的副本，避免被当成脚本宿主误杀），Caddy、mint 也以无窗口方式拉起。这样服务不在计划任务的作业里，任务实例结束、离开空闲，都不会把服务硬结束。前台运行（自己在终端里 `sundocs start`）保持原样，按 Ctrl+C 即可停止。
 
 ## 页面组件
 

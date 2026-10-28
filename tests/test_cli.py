@@ -264,3 +264,95 @@ def test_status_reports_not_running(tmp_path, docs_repo, capsys, monkeypatch):
     settings = make_settings(tmp_path, docs_repo.path)
     assert cli.status(settings) == 1
     assert "没有在运行" in capsys.readouterr().out
+
+
+class FakeSyncResponse:
+    def __init__(self, payload: dict):
+        self._payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self):
+        return json.dumps(self._payload).encode("utf-8")
+
+
+def test_describe_sync_lists_changed_files():
+    lines = cli.describe_sync(
+        {
+            "ok": True,
+            "revision": "abc123def456",
+            "index": {"indexed": ["docs/a.md", "docs/b.md"], "removed": ["docs/old.md"], "failed": {}},
+        }
+    )
+    text = "\n".join(lines)
+    assert "更新了 2 篇" in text and "+ docs/a.md" in text
+    assert "删除了 1 篇" in text and "- docs/old.md" in text
+    assert "版本：abc123def4" in text
+
+
+def test_describe_sync_reports_no_change():
+    lines = cli.describe_sync({"ok": True, "index": {"indexed": [], "removed": [], "failed": {}}})
+    assert any("没有变化" in line for line in lines)
+
+
+def test_describe_sync_lists_failures_and_feishu():
+    lines = cli.describe_sync(
+        {
+            "ok": False,
+            "index": {"indexed": [], "removed": [], "failed": {"docs/x.md": "模型接口失败"}},
+            "feishu": {"created": ["a"], "updated": ["b", "c"], "archived": [], "failed": {"d": "x"}},
+        }
+    )
+    text = "\n".join(lines)
+    assert "docs/x.md" in text and "模型接口失败" in text
+    assert "飞书：新建 1、更新 2、归档 0" in text
+    assert "飞书：1 篇失败" in text
+
+
+def test_sync_prints_result(tmp_path, docs_repo, capsys, monkeypatch):
+    payload = {"ok": True, "revision": "r1", "index": {"indexed": ["docs/a.md"], "removed": [], "failed": {}}}
+    monkeypatch.setattr(cli.urllib.request, "urlopen", lambda *a, **k: FakeSyncResponse(payload))
+    settings = make_settings(tmp_path, docs_repo.path)
+    assert cli.sync(settings) == 0
+    out = capsys.readouterr().out
+    assert "更新了 1 篇" in out and "docs/a.md" in out
+
+
+def test_sync_starts_service_when_down_then_retries(tmp_path, docs_repo, capsys, monkeypatch):
+    calls = {"n": 0}
+
+    def flaky(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise ConnectionRefusedError(10061, "由于目标计算机积极拒绝，无法连接。")
+        return FakeSyncResponse({"ok": True, "revision": "r1", "index": {"indexed": [], "removed": [], "failed": {}}})
+
+    monkeypatch.setattr(cli.urllib.request, "urlopen", flaky)
+    monkeypatch.setattr(cli, "_start_background_and_wait", lambda settings, seconds=60.0: True)
+    settings = make_settings(tmp_path, docs_repo.path)
+    assert cli.sync(settings) == 0
+    out = capsys.readouterr().out
+    assert "服务当前没有响应" in out and "已启动" in out
+    assert "没有变化" in out
+
+
+def test_sync_fails_cleanly_when_start_fails(tmp_path, docs_repo, capsys, monkeypatch):
+    def boom(*args, **kwargs):
+        raise ConnectionRefusedError(10061, "refused")
+
+    monkeypatch.setattr(cli.urllib.request, "urlopen", boom)
+    monkeypatch.setattr(cli, "_start_background_and_wait", lambda settings, seconds=60.0: False)
+    settings = make_settings(tmp_path, docs_repo.path)
+    assert cli.sync(settings) == 1
+    assert "启动失败" in capsys.readouterr().out
+
+
+def test_sync_reports_pending(tmp_path, docs_repo, capsys, monkeypatch):
+    monkeypatch.setattr(cli.urllib.request, "urlopen", lambda *a, **k: FakeSyncResponse({"pending": True}))
+    settings = make_settings(tmp_path, docs_repo.path)
+    assert cli.sync(settings) == 0
+    assert "仍在进行" in capsys.readouterr().out

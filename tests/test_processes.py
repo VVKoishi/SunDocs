@@ -15,7 +15,7 @@ def test_specs(tmp_path):
     ]
     assert specs["caddy"].env == {"XDG_DATA_HOME": str(settings.data_dir)}
     assert specs["mint"].argv == [
-        str(bin_dir / "mint" / "mint.cmd"), "dev", "--no-open", "--port", "3333", "--telemetry=false",
+        str(bin_dir / "mint" / "mint.cmd"), "dev", "--no-open", "--port", "19732", "--telemetry=false",
     ]
     assert specs["mint"].cwd == settings.publish_dir
     assert specs["mint"].env["PATH"].startswith(str(bin_dir / "node22") + os.pathsep)

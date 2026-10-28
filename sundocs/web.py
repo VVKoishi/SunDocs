@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import time
 from datetime import datetime
@@ -25,6 +26,8 @@ from sundocs.navigation import nav_menu
 from sundocs.widget import static_dir
 
 LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost"}
+# sundocs sync 等这一次同步跑完的上限；超过就先返回「仍在进行」，同步在后台继续。
+SYNC_WAIT_SECONDS = 120.0
 
 
 class NoCacheStaticFiles(StaticFiles):
@@ -102,8 +105,15 @@ def create_app(settings, store, index, scheduler, mcp, chat_client=None, supervi
         host = request.client.host if request.client else ""
         if "x-forwarded-for" in request.headers or host not in LOCAL_HOSTS:
             return JSONResponse({"error": "只允许本机调用"}, status_code=403)
-        scheduler.trigger()
-        return JSONResponse({"queued": True}, status_code=202)
+        ticket = scheduler.trigger()
+        # 等这一次同步跑完再回结果，调用方（sundocs sync）就能直接列出改动；
+        # 超过等待上限就先回「仍在进行」，同步在后台继续。
+        result = await anyio.to_thread.run_sync(
+            functools.partial(scheduler.wait_for_run, ticket, SYNC_WAIT_SECONDS)
+        )
+        if result is None:
+            return JSONResponse({"pending": True}, status_code=202)
+        return JSONResponse(result.summary())
 
     async def search(request: Request):
         query = request.query_params.get("q", "")

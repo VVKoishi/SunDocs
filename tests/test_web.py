@@ -92,8 +92,44 @@ def test_sync_only_from_local(tmp_path, docs_repo):
     client, scheduler, _ = make_client(tmp_path, docs_repo, client=("127.0.0.1", 50000))
     with client:
         assert client.post("/sun/sync", headers={"X-Forwarded-For": "192.168.1.20"}).status_code == 403
-        assert client.post("/sun/sync").status_code == 202
-    assert scheduler._forced is True
+        assert scheduler._forced is False
+    assert scheduler._forced is False
+
+
+def test_sync_returns_result_after_the_run(tmp_path, docs_repo, monkeypatch):
+    import threading
+    import time
+
+    import sundocs.web as web
+    from sundocs.engine import RunResult
+
+    client, scheduler, _ = make_client(tmp_path, docs_repo, client=("127.0.0.1", 50000))
+    monkeypatch.setattr(web, "SYNC_WAIT_SECONDS", 10.0)
+
+    class SyncEngine:
+        def head(self):
+            return "rev-1"
+
+        def run(self):
+            return RunResult(revision="rev-1")
+
+    scheduler._engine = SyncEngine()
+
+    def runner():
+        # 后台线程角色：等触发后跑一轮，模拟 run_forever 的行为。
+        while not scheduler._forced:
+            time.sleep(0.01)
+        scheduler.tick()
+
+    thread = threading.Thread(target=runner, daemon=True)
+    thread.start()
+    with client:
+        resp = client.post("/sun/sync")
+    thread.join(timeout=5)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True and body["revision"] == "rev-1"
+    assert scheduler.last_result is not None
 
 
 def test_mcp_accepts_lan_host_header(tmp_path, docs_repo):
