@@ -245,3 +245,8 @@ html.dark #toc-collapse-toggle:hover {
     display: none !important;
   }
 }
+
+/* 页脚目前只有 Mintlify 的 “Powered by” 标识。 */
+#footer {
+  display: none;
+}
