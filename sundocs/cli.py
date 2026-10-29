@@ -143,9 +143,6 @@ def start(settings: Settings, background: bool = False) -> int:
     )
     lifecycle.event(f"启动（{'后台' if background else '前台'}）：{describe_context()}")
     lifecycle.event(f"上一次运行：{lifecycle.describe_previous_run()}")
-    kill_note = lifecycle.explain_external_kill()
-    if kill_note:
-        lifecycle.event(kill_note)
     process_note = lifecycle.previous_processes_note()
     if process_note:
         for line in process_note.splitlines():

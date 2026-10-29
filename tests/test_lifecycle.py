@@ -3,7 +3,7 @@ import time
 
 import sys
 
-from sundocs.lifecycle import ConsoleGuard, Lifecycle, describe_context, format_memory, memory_is_tight, sample_processes
+from sundocs.lifecycle import ConsoleGuard, Lifecycle, describe_context, sample_processes
 
 
 def test_events_are_appended_with_timestamps(tmp_path):
@@ -36,12 +36,20 @@ def test_previous_run_without_exit_record_is_reported_as_killed_from_outside(tmp
     assert "PID 4321" in text and "10.0 分钟前" in text and "外部强制结束" in text
 
 
-def test_killed_run_includes_the_last_memory_sample(tmp_path):
+def test_killed_run_is_reported_without_memory_noise(tmp_path):
     life = Lifecycle(tmp_path)
-    life.write_heartbeat("running", pid=4321, memory={"process_mb": 80, "avail_mb": 300, "total_mb": 32000, "load": 96})
+    life.write_heartbeat("running", pid=4321)
     text = life.describe_previous_run(now=life.read_heartbeat()["time"] + 60)
-    assert "本进程 80MB" in text and "可用 300MB" in text and "内存已经很紧" in text
-    assert "内存紧张" in life.log_file.read_text(encoding="utf-8")
+    assert "本进程" not in text and "MB" not in text
+    assert "外部强制结束" in text
+
+
+def test_heartbeat_does_not_record_memory(tmp_path):
+    life = Lifecycle(tmp_path)
+    life.write_heartbeat("running", processes={"names": ["a.exe"]})
+    beat = life.read_heartbeat()
+    assert "memory" not in beat
+    assert beat["processes"] == {"names": ["a.exe"]}
 
 
 def test_killed_run_includes_the_process_snapshot(tmp_path):
@@ -49,15 +57,12 @@ def test_killed_run_includes_the_process_snapshot(tmp_path):
     life.write_heartbeat(
         "running",
         pid=1,
-        processes={
-            "top": [{"name": "UnrealEditor.exe", "pid": 9, "mb": 40000}],
-            "names": ["SGuardSvc64.exe", "UnrealEditor.exe"],
-        },
+        processes={"names": ["SGuardSvc64.exe", "UnrealEditor.exe"]},
     )
     text = life.previous_processes_note()
     assert text is not None
-    assert "UnrealEditor.exe 40000MB（PID 9）" in text
     assert "SGuardSvc64.exe" in text and "正在运行的进程" in text
+    assert "MB" not in text
     life.record_exit("正常停止")
     assert life.previous_processes_note() is None
 
@@ -68,34 +73,7 @@ def test_sample_processes_lists_running_executables():
         assert sample == {}
         return
     assert "python" in ",".join(sample["names"]).casefold()
-    assert sample["top"] and sample["top"][0]["mb"] >= sample["top"][-1]["mb"]
-
-
-def test_comfortable_memory_is_recorded_without_a_warning(tmp_path):
-    life = Lifecycle(tmp_path)
-    sample = {"process_mb": 40, "avail_mb": 8000, "total_mb": 32000, "load": 40}
-    assert memory_is_tight(sample) is False
-    life.write_heartbeat("running", memory=sample)
-    assert life.read_heartbeat()["memory"] == sample
-    assert not life.log_file.exists()
-    assert "40%" in format_memory(sample)
-
-
-def test_memory_warning_is_not_repeated_within_ten_minutes(tmp_path):
-    life = Lifecycle(tmp_path)
-    tight = {"process_mb": 80, "avail_mb": 200, "total_mb": 16000, "load": 95}
-    life.note_memory(tight)
-    life.note_memory(tight)
-    assert life.log_file.read_text(encoding="utf-8").count("内存紧张") == 1
-
-
-def test_external_kill_notes_whether_windows_logged_memory_exhaustion(tmp_path, monkeypatch):
-    life = Lifecycle(tmp_path)
-    life.write_heartbeat("running", pid=7)
-    monkeypatch.setattr("sundocs.lifecycle.query_memory_events", lambda since: ["16:34:40 Windows 诊断到虚拟内存不足"])
-    assert "虚拟内存不足" in life.explain_external_kill()
-    life.record_exit("正常停止")
-    assert life.explain_external_kill() is None
+    assert "top" not in sample
 
 
 def test_corrupt_heartbeat_is_treated_as_missing(tmp_path):
