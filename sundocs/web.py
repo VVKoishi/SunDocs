@@ -11,7 +11,7 @@ from importlib import resources
 import anyio
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
@@ -23,6 +23,7 @@ from sundocs.library import read_prefix_slug
 from sundocs.scheduler import seconds_until_local_midnight
 from sundocs.llm import LLMError
 from sundocs.navigation import nav_menu
+from sundocs.share import normalize_target
 from sundocs.widget import static_dir
 
 LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost"}
@@ -41,7 +42,7 @@ def _chat_page() -> str:
     return resources.files("sundocs").joinpath("static", "chat.html").read_text(encoding="utf-8")
 
 
-def create_app(settings, store, index, scheduler, mcp, chat_client=None, supervisor=None) -> Starlette:
+def create_app(settings, store, index, scheduler, mcp, chat_client=None, supervisor=None, links=None) -> Starlette:
     def published_docs():
         if not store.load().published_revision:
             return None
@@ -183,6 +184,35 @@ def create_app(settings, store, index, scheduler, mcp, chat_client=None, supervi
     async def chat_page(request: Request):
         return HTMLResponse(_chat_page())
 
+    async def share_create(request: Request):
+        """页面上的分享按钮调用：把当前路径登记成短码，返回可复制的完整地址。"""
+        payload = {}
+        try:
+            payload = await request.json()
+        except Exception:
+            payload = {}
+        path = normalize_target(str(payload.get("path") or ""))
+        if path is None:
+            return JSONResponse({"error": "分享地址无效"}, status_code=400)
+        if links is None:
+            return JSONResponse({"error": "分享暂不可用"}, status_code=503)
+        base = str(request.base_url).rstrip("/")
+        link = await anyio.to_thread.run_sync(links.create, path)
+        return JSONResponse({"code": link.code, "url": f"{base}/s/{link.code}", "path": link.path})
+
+    async def share_open(request: Request):
+        """短码入口：查表后 302 回真实地址（中文路径、锚点都在里面）。"""
+        code = request.path_params["code"]
+        target = await anyio.to_thread.run_sync(links.resolve, code) if links is not None else None
+        if target is None:
+            return HTMLResponse(
+                "<!doctype html><meta charset='utf-8'><title>链接不存在</title>"
+                "<p style='font:16px/1.6 system-ui;padding:2rem'>这个分享链接不存在或已失效。</p>",
+                status_code=404,
+            )
+        # 锚点由 /s/<code>#xxx 自带，浏览器跳转后会重新拼在当前地址后面
+        return RedirectResponse(target, status_code=302)
+
     async def chat_api(request: Request):
         started = time.monotonic()
         if chat_client is None or not settings.chat_configured:
@@ -255,6 +285,8 @@ def create_app(settings, store, index, scheduler, mcp, chat_client=None, supervi
             Route("/sun/raw/{path:path}", raw),
             Route("/sun/sync", sync, methods=["POST"]),
             Route("/sun/search", search),
+            Route("/sun/share", share_create, methods=["POST"]),
+            Route("/s/{code}", share_open),
             Route("/sun/nav", nav),
             Route("/sun/suggest", suggest),
             Route("/sun/docs", docs),

@@ -31,6 +31,7 @@ from sundocs.llm import LLMClient
 from sundocs.mcp_server import build_mcp
 from sundocs.processes import build_specs, caddy_exe, mint_cmd, node_dir
 from sundocs.scheduler import Scheduler
+from sundocs.share import LinkStore
 from sundocs.state import StateStore
 from sundocs.supervisor import Supervisor, kill_tree
 from sundocs.web import create_app
@@ -48,6 +49,7 @@ class Runtime:
     engine: Engine
     scheduler: Scheduler
     mcp: object
+    links: LinkStore
 
 
 def build_runtime(settings: Settings) -> Runtime:
@@ -68,7 +70,11 @@ def build_runtime(settings: Settings) -> Runtime:
     )
     engine = Engine(settings, source, store, index, feishu)
     scheduler = Scheduler(engine, settings.poll_interval)
-    return Runtime(source, store, index, chat, feishu, engine, scheduler, build_mcp(settings.snapshot_dir, store, index))
+    links = LinkStore(settings.data_dir / "links.sqlite")
+    return Runtime(
+        source, store, index, chat, feishu, engine, scheduler,
+        build_mcp(settings.snapshot_dir, store, index), links,
+    )
 
 
 def _pid_file(settings: Settings) -> Path:
@@ -179,7 +185,7 @@ def start(settings: Settings, background: bool = False) -> int:
     print(f"问答：{site}/sun/chat")
     print(f"MCP：{site}/mcp")
     app = create_app(
-        settings, runtime.store, runtime.index, runtime.scheduler, runtime.mcp, runtime.chat, supervisor
+        settings, runtime.store, runtime.index, runtime.scheduler, runtime.mcp, runtime.chat, supervisor, runtime.links
     )
     guard = ConsoleGuard(lifecycle, background)
     guard.install()

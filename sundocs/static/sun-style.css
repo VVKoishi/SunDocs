@@ -246,6 +246,11 @@ html.dark #toc-collapse-toggle:hover {
   }
 }
 
+/* "More actions" 菜单里的分享项：结构沿用 Mintlify 的菜单项类名，这里只补图标对齐。 */
+#sun-share-menu-item svg {
+  display: block;
+}
+
 /* 页脚目前只有 Mintlify 的 “Powered by” 标识。 */
 #footer {
   display: none;

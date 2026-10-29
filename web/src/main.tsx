@@ -21,6 +21,7 @@ import { SearchModal, searchModal } from "./search/SearchModal";
 import { createShadowHost } from "./shadow";
 import { installSidebarFold } from "./sidebarFold";
 import { installSidebarTitles } from "./sidebarTitles";
+import { installShareButton } from "./shareButton";
 import { TabMenu } from "./TabMenuView";
 import { installTabMarks } from "./tabMenu";
 import "@docsearch/css";
@@ -95,6 +96,7 @@ function boot() {
   installAskShortcut(() => sidebar.toggle());
   installSidebarTitles();
   installSidebarFold();
+  installShareButton();
   installTabMarks();
   installMcpPrompt();
   restoreOpen();
