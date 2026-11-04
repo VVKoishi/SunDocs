@@ -21,6 +21,7 @@ import { SearchModal, searchModal } from "./search/SearchModal";
 import { createShadowHost } from "./shadow";
 import { installSidebarFold } from "./sidebarFold";
 import { installSidebarTitles } from "./sidebarTitles";
+import { installSectionLinks } from "./sectionLinks";
 import { installShareButton } from "./shareButton";
 import { TabMenu } from "./TabMenuView";
 import { installTabMarks } from "./tabMenu";
@@ -97,6 +98,7 @@ function boot() {
   installSidebarTitles();
   installSidebarFold();
   installShareButton();
+  installSectionLinks();
   installTabMarks();
   installMcpPrompt();
   restoreOpen();
