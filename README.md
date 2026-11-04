@@ -2,7 +2,7 @@
 
 本机文档目录 → 局域网文档站 + 问答 + 只读 MCP + 可选飞书。目录不必是 git 仓库。
 
-![架构](diagrams/sundocs-architecture.svg)
+![架构](diagrams/sundocs-architecture.png)
 
 ## 安装
 
